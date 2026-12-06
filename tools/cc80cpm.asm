@@ -1218,7 +1218,11 @@ STIF:	call	LEXK		; consume the keyword
 	mov	b,a
 	mvi	a,0CAh	; jz
 	call	LEMIT
+	lda	IF1
+	push	psw		; nested STMTs clobber IF1
 	call	STMT
+	pop	psw
+	sta	IF1
 	lda	TOKT
 	cpi	5
 	jnz	SI1
@@ -1234,7 +1238,11 @@ STIF:	call	LEXK		; consume the keyword
 	lda	IF1
 	call	DEFLAB
 	call	LEXK
+	lda	IF2
+	push	psw		; nested STMTs clobber IF2
 	call	STMT
+	pop	psw
+	sta	IF2
 	lda	IF2
 	call	DEFLAB
 	ret
@@ -1356,8 +1364,24 @@ FO4N:	lda	FORL1
 FO4P:	lda	FORL2
 	mov	c,a		; break -> exit
 	call	PUSHL
+	lda	FORL1
+	push	psw		; nested STMTs clobber the for labels
+	lda	FORL2
+	push	psw
+	lda	FORL4
+	push	psw
+	lda	STEPN
+	push	psw
 	call	STMT
 	call	POPL
+	pop	psw
+	sta	STEPN
+	pop	psw
+	sta	FORL4
+	pop	psw
+	sta	FORL2
+	pop	psw
+	sta	FORL1
 	lda	STEPN
 	ora	a
 	jz	FO5N
@@ -1509,9 +1533,13 @@ LO1:	lda	TOKT
 	mov	b,a
 	mvi	a,0C2h	; jnz skip
 	call	LEMIT
+	lda	TMPB
+	push	psw		; nested expressions clobber TMPB
 	call	LEXK
 	call	LAND
 	call	VALIFLV
+	pop	psw
+	sta	TMPB
 	lda	TMPB
 	call	DEFLAB
 	jmp	LO1
@@ -1531,9 +1559,13 @@ LA1:	lda	TOKT
 	mov	b,a
 	mvi	a,0CAh	; jz false
 	call	LEMIT
+	lda	TMPB
+	push	psw		; nested expressions clobber TMPB
 	call	LEXK
 	call	EQX
 	call	VALIFLV
+	pop	psw
+	sta	TMPB
 	lda	TMPB
 	call	DEFLAB
 	jmp	LA1
