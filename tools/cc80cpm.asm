@@ -866,8 +866,7 @@ D1ARR:	call	LEXK		; element count
 	cpi	1
 	jnz	ERRSY
 	lhld	TOKV
-	mov	b,h
-	mov	c,l		; BC = count
+	shld	CNTW		; save element count across calls
 	call	LEXK
 	lda	TOKT
 	cpi	4
@@ -882,7 +881,7 @@ D1ARR:	call	LEXK		; element count
 	ori	1
 	mov	m,a
 	inx	h
-	mov	a,c
+	lda	CNTW		; count(+11) low byte
 	mov	m,a
 	lhld	DPTR		; value(+12) = old DPTR
 	push	h
@@ -896,11 +895,9 @@ D1ARR:	call	LEXK		; element count
 	lda	CURT		; DPTR += count * size
 	cpi	1
 	jz	D1A2
-	mov	l,c
-	mov	h,b
+	lhld	CNTW
 	jmp	D1A3
-D1A2:	mov	l,c
-	mov	h,b
+D1A2:	lhld	CNTW
 	dad	h
 D1A3:	xchg
 	lhld	DPTR
@@ -1323,11 +1320,11 @@ FO3:	mvi	a,59		; ';'
 	shld	STEPD
 	lda	TOKT
 	cpi	4
-	jnz	FO4
+	jnz	FO3S		; not an op token: a step expression follows
 	lda	TOKV
-	cpi	41		; ')'
+	cpi	41		; ')': no step
 	jz	FO4
-	; compile step into STEPBUF
+FO3S:	; compile step into STEPBUF
 	lhld	OUTP
 	shld	STEPDD
 	lda	NREFS
@@ -1953,6 +1950,15 @@ PR6:	mvi	a,0D1h	; pop d (base)
 	call	EMITB
 	mvi	a,93		; ']'
 	call	EXPEC
+	lda	TMPB
+	sta	ENTRI
+	call	ENTADR
+	lxi	d,9
+	dad	d
+	mov	a,m
+	sta	LVT		; restore the element type
+	mvi	a,1
+	sta	LVF		; indexed element is an lvalue
 	jmp	PR5
 PR9:	ret
 
@@ -2208,13 +2214,9 @@ FINISH:
 	shld	OUTP
 FI1:	lhld	OUTP
 	shld	DIMAGE
-	lhld	DIMAGE
-	xchg
 	lhld	DPTR
-	dad	d		; HL = DIMAGE+DPTR
-	push	h
 	mov	b,h
-	mov	c,l
+	mov	c,l		; BC = DPTR (byte count)
 	lhld	DIMAGE
 	xchg
 	lxi	h,OUTBUF
@@ -2229,7 +2231,10 @@ FI2:	mov	a,b
 	inx	h
 	dcx	b
 	jmp	FI2
-FI3:	pop	h		; DIMAGE+DPTR
+FI3:	lhld	DIMAGE
+	xchg
+	lhld	DPTR
+	dad	d		; HL = DIMAGE+DPTR
 	lxi	d,384		; 0100h + 128
 	dad	d
 	push	h		; STACKT
@@ -2675,6 +2680,7 @@ STEPDD:	ds	2
 OUTBASE:	ds	2
 OUTP:	ds	2
 DPTR:	ds	2
+CNTW:	ds	2
 DIMAGE:	ds	2
 SPOFS:	ds	2
 IMGLEN:	ds	2
