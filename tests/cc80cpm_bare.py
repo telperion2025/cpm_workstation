@@ -8,7 +8,7 @@ the console output against the expected bytes for each program in
 tests/cc80/*.c.
 
 IMPORTANT (sandbox gotcha): never assign memory with bytearray slice
-assignment (`mem[a:b] = data`) â this sandbox's Python corrupts
+assignment (`mem[a:b] = data`) — this sandbox's Python corrupts
 unrelated memory on slice assignment. Always use fill()/poke().
 """
 import os
@@ -186,16 +186,16 @@ def build_cc80_com():
 def compile_program(cc80_com, source_name, source):
     """Run CC80.COM on one source; return the emitted image bytes."""
     bus, cpu = make_harness(cc80_com)
-    bdos = BDOS()
+    bdos = BDOS(bus)
     bdos.sources = {source_name.lower(): source}
     # command tail: "B:FOO.C" style FCBs are parsed by the compiler;
     # we poke the source name into the FCB the compiler will open.
     name, _, ext = source_name.partition(".")
-    fcb = FCB_BASE + 16        # second default FCB
+    fcb = FCB_BASE           # primary FCB (CCP convention: 005Ch)
     fcb_bytes = bytearray(12)
     fcb_bytes[0] = 0
-    fcb_bytes[1:1 + len(name)] = name.upper().ljust(8)[:8]
-    fcb_bytes[9:9 + len(ext)] = ext.upper().ljust(3)[:3]
+    fcb_bytes[1:1 + len(name)] = name.upper().ljust(8)[:8].encode()
+    fcb_bytes[9:9 + len(ext)] = ext.upper().ljust(3)[:3].encode()
     bus.poke(fcb, bytes(fcb_bytes))
     run_cpu(cpu, bus, bdos)
     # find the written file among the emulated FCBS

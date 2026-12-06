@@ -259,12 +259,14 @@ EXPEC:	push	psw
 ENTADR:	lda	ENTRI
 	mov	e,a
 	mvi	d,0
-	lxi	h,SYMTAB
+	lxi	h,0
 	dad	d
 	dad	h
 	dad	h
 	dad	h
 	dad	h
+	lxi	d,SYMTAB
+	dad	d
 	ret
 
 ; =========================================================================
@@ -714,12 +716,14 @@ NEWENT:	call	FINDENT
 	mvi	d,0
 	lxi	h,NSYMS
 	inr	m
-	lxi	h,SYMTAB
+	lxi	h,0
 	dad	d
 	dad	h
 	dad	h
 	dad	h
-	dad	h		; HL = new entry
+	dad	h
+	lxi	d,SYMTAB
+	dad	d		; HL = new entry
 	push	h
 	xchg
 	lxi	h,TOKN
@@ -743,12 +747,14 @@ NE1:	; existing: HL = entry (recompute), Z = 0
 	lda	ENTRI
 	mov	e,a
 	mvi	d,0
-	lxi	h,SYMTAB
+	lxi	h,0
 	dad	d
 	dad	h
 	dad	h
 	dad	h
 	dad	h
+	lxi	d,SYMTAB
+	dad	d
 	mov	a,h
 	ora	l
 	ret
@@ -762,13 +768,14 @@ NEWSTR:	lda	NSYMS
 	mvi	d,0
 	lxi	h,NSYMS
 	inr	m
-	lxi	h,SYMTAB
+	lxi	h,0
 	dad	d
 	dad	h
 	dad	h
 	dad	h
 	dad	h
-	push	h
+	lxi	d,SYMTAB
+	dad	d
 	xra	a
 	mvi	c,8
 NS1:	mov	m,a
@@ -1105,11 +1112,11 @@ PC3:	mvi	a,41		; ')'
 	call	EXPEC
 FB1:	lda	TOKT
 	cpi	4
-	jnz	ERRSY
+	jnz	FB1B
 	lda	TOKV
 	cpi	125		; '}'
 	jz	FB2
-	call	STMT
+FB1B:	call	STMT
 	jmp	FB1
 FB2:	call	LEXK
 	mvi	a,0C9h
@@ -1155,11 +1162,11 @@ SOP:	lda	TOKV
 SBLOCK:	call	LEXK
 SB1:	lda	TOKT
 	cpi	4
-	jnz	ERRSY
+	jnz	SB1B
 	lda	TOKV
 	cpi	125
 	jz	SB2
-	call	STMT
+SB1B:	call	STMT
 	jmp	SB1
 SB2:	call	LEXK
 	ret
@@ -2120,8 +2127,12 @@ IO1:	ldax	d
 	shld	SPOFS
 	lxi	b,0
 	call	EMITW
-	mvi	a,0CDh		; call main
+	mvi	a,0CDh		; call main (ref emitted by MAINREF after PROG)
 	call	EMITB
+	ret
+
+; MAINREF: after PROG, emit the main call target ref and jmp 0.
+MAINREF:
 	lxi	h,MAINN
 	lxi	d,TOKN
 	mvi	c,8
@@ -2239,12 +2250,14 @@ RW1:	lda	RWI
 	lxi	h,OUTBUF
 	dad	b
 	push	h		; patch addr
-	lxi	h,SYMTAB
+	lxi	h,0
 	dad	d
 	dad	h
 	dad	h
 	dad	h
-	dad	h		; HL = &entry
+	dad	h
+	lxi	d,SYMTAB
+	dad	d		; HL = &entry
 	xchg		; DE = &entry
 	lxi	h,8
 	dad	d
@@ -2402,26 +2415,24 @@ LOADSRC:
 	lxi	d,80h
 	mvi	c,26		; DMA = 0080h
 	call	5
-	lxi	h,0
-	shld	SRCE
 	lxi	h,SRCB
 	shld	CURP
+	shld	SRCE		; SRCE = running end (absolute)
 LS1:	lxi	d,5Ch
 	mvi	c,20		; read sequential
 	call	5
 	ora	a
-	jnz	LSE
-	lhld	SRCE
-	xchg
-	lxi	h,SRCB
-	dad	d		; HL = dst
+	jnz	LSE0
+	lhld	SRCE		; HL = dst
+	push	h
 	lxi	d,80h
+	pop	h
 	mvi	b,128
 LS2:	ldax	d
 	cpi	26		; ^Z
-	jz	LSE
+	jz	LSE1
 	ora	a		; NUL
-	jz	LSE
+	jz	LSE1
 	mov	m,a
 	inx	d
 	inx	h
@@ -2432,7 +2443,10 @@ LS2:	ldax	d
 	dad	d
 	shld	SRCE
 	jmp	LS1
-LSE:	mvi	m,0		; NUL terminate
+LSE0:	lhld	SRCE		; EOF between records: dst = SRCE
+LSE1:	mvi	m,0		; NUL terminate at dst
+	inx	h
+	shld	SRCE
 	ret
 
 ; =========================================================================
@@ -2452,7 +2466,6 @@ START:	lxi	sp,CCSPEND
 	lxi	h,BTABT
 	mvi	b,5
 SB1:	push	b
-	push	h
 	lxi	d,TOKN
 	mvi	c,8
 SB2:	mov	a,m
@@ -2461,10 +2474,13 @@ SB2:	mov	a,m
 	inx	d
 	dcr	c
 	jnz	SB2
+	push	h		; HL = table ptr + 8 (code/cell/routine)
 	call	NEWENT
 	call	ENTADR
+	lxi	d,8
+	dad	d		; HL = entry+8
 	pop	d		; DE = table ptr at +8
-	push	h		; entry
+	push	h		; entry+8
 	mvi	m,5		; kind builtin
 	inx	h
 	mvi	m,1		; type int
@@ -2498,6 +2514,7 @@ SB2:	mov	a,m
 	call	LOADSRC
 	call	INITOUT
 	call	PROG
+	call	MAINREF
 	call	FINISH
 	call	WRTOUT
 	jmp	0
