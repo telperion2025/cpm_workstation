@@ -1960,7 +1960,7 @@ PR5:	lda	TOKT
 	call	EMITB
 PR6:	mvi	a,0D1h	; pop d (base)
 	call	EMITB
-	mvi	a,29h		; dad d
+	mvi	a,19h		; dad d
 	call	EMITB
 	mvi	a,93		; ']'
 	call	EXPEC
