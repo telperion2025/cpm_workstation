@@ -8,17 +8,23 @@ the Lineo-licensed DRI source) on a custom BIOS.
 Part of the Pre-1990 Emulation Campaign (telperion2025/Pre1990_computer_history).
 
 ## Status
-Complete through M6 + cc80 v0 (2026-12-06): boots the real DRI CP/M 2.2 to `A>`
-with no BDOS errors; DIR/TYPE/ERA/SAVE work on A:, B: and the 5MB C:; programs
-cross-assembled with our own asm80 run under CCP; all four banked-RAM BIOS
-calls (BNKCAL/BNKCPY/BNKGET/BNKCPYR) work via the trampoline; 60/60 tests
-green (`python3 tests/run_all.py`). Milestone M7 (STAT, PIP, polish) open.
+Complete through M6 + cc80 v0 + SYNTON 80 (2026-12-06): boots the real DRI
+CP/M 2.2 to `A>` with no BDOS errors; DIR/TYPE/ERA/SAVE work on A:, B: and
+the 5MB C:; programs cross-assembled with our own asm80 run under CCP; all
+four banked-RAM BIOS calls (BNKCAL/BNKCPY/BNKGET/BNKCPYR) work via the
+trampoline; 59/59 tests green (`python3 tests/run_all.py`). Milestone M7
+(STAT, PIP, polish) open.
 
 ## Writing software for the workstation
 
-Two routes: assembly with our own cross-assembler, or C with cc80:
+Three routes: assembly with our own cross-assembler, C with cc80, or
+Forth with SYNTON 80:
 
 ```sh
+# Forth (SYNTON M3 port, see docs/04-synton80-spec.md)
+python3 tools/asm80.py -o FORTH.COM --origin 0100h forth/synton80.asm
+python3 tools/cpmfs.py disks/a.img put FORTH.COM FORTH.COM
+
 # C (subset, see docs/03-cc80-spec.md)
 python3 tools/cc80.py -o hello.asm hello.c
 python3 tools/asm80.py -o hello.com --origin 0100h hello.asm
@@ -34,6 +40,14 @@ pipeline C -> cc80 -> asm80 -> .COM, runnable under the real CCP.
 `python3 tools/cc80.py --demo` prints a sieve-of-Eratosthenes demo.
 GCC is used as semantic reference only; see LICENSES/README.md for the
 licensing split. Milestones: docs/03-cc80-spec.md ("[TBD] v1/v2").
+
+SYNTON 80 (`forth/synton80.asm`) is a 3.6 KB Forth interpreter ported from
+the SYNTON M3 kernel of the synthetic Jupiter Ace project: 66 words,
+indirect-threaded, compiler (colon definitions, IF/ELSE/THEN, BEGIN/UNTIL,
+DO/LOOP, ." VARIABLE CONSTANT CREATE), BASE-aware number input. At the
+CCP prompt run FORTH, define words interactively, and leave with BYE
+(warm boot back to `A>`). Design, deviations and milestones:
+docs/04-synton80-spec.md.
 
 ## Quick start
 ```sh
@@ -52,12 +66,15 @@ them locally with the commands above.
 - tools/cc80.py — own C-subset cross-compiler (C -> asm80 -> .COM)
 - tools/build.py — assemble CCP/BDOS/BIOS into the system image
 - tools/cpmfs.py — host-side CP/M filesystem (put/get/dir on images)
-- tests/ — suites; python3 tests/run_all.py (incl. tests/cc80/*.c)
-- docs/ — specs (02-spec.md, 03-cc80-spec.md)
+- forth/synton80.asm — SYNTON 80 Forth interpreter source
+- tests/ — suites; python3 tests/run_all.py (incl. tests/cc80/*.c, forth_*)
+- docs/ — specs (02-spec.md, 03-cc80-spec.md, 04-synton80-spec.md)
 - assets/ — DRI sources (Lineo licence), our BIOS, built system image
 
 ## Licence
 Own code: MIT (LICENSE). cc80 uses GCC as semantic reference only;
 anything ever taken verbatim from GCC would be GPL-3.0-or-later
-(LICENSES/). CP/M 2.2 source/binaries: special license by Lineo, Inc.
-(see assets/LICENSE.cpm22.txt), mirrored from brouhaha/cpm22.
+(LICENSES/). SYNTON 80 is a clean-room port of Andrew's own SYNTON M3
+kernel (telperion2025/jupiter_ace, MIT). CP/M 2.2 source/binaries:
+special license by Lineo, Inc. (see assets/LICENSE.cpm22.txt), mirrored
+from brouhaha/cpm22.

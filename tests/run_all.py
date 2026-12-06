@@ -266,6 +266,17 @@ def test_cc80(t):
                out.endswith(b"A>") or out.endswith(b"\r\nA>"))
 
 
+def test_forth(t):
+    sys.path.insert(0, HERE)
+    from forth_bare import ForthHarness, BATTERY
+    h = ForthHarness()
+    t.eq("forth banner", bytes(h.out), b"SYNTON 80 CP/M 2.2\r\n")
+    for src, want in BATTERY:
+        t.eq("forth %r" % src, h.feed(src), want)
+    h.feed(b"BYE")
+    t.true("forth BYE warm boot", h.halted)
+
+
 def main():
     print("building system image ...")
     build_mod.build(verbose=False)
