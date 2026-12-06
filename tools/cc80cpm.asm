@@ -108,13 +108,16 @@ EMITW:	mov	a,c
 ; output position and emits a 0000 placeholder word.
 REFSYM:	push	b
 	push	psw
-	lxi	h,REFTAB
 	lda	NREFS
 	mov	e,a
 	mvi	d,0
-	dad	d
-	dad	h
-	dad	h		; HL = &REFTAB[NREFS*4]
+	lxi	h,0
+	dad	d		; HL = NREFS
+	dad	h		; 2N
+	dad	h		; 4N
+	xchg			; DE = 4*NREFS
+	lxi	h,REFTAB
+	dad	d		; HL = &REFTAB[NREFS*4]
 	xchg			; DE = entry
 	lhld	OUTP
 	mov	a,l
@@ -335,7 +338,7 @@ LXGO:	mov	a,m
 	cpi	'0'
 	jc	LXOP
 	cpi	'9'+1
-	jc	LXNUM
+	jc	LXNUM0
 	cpi	'A'
 	jc	LXOP
 	cpi	'Z'+1
@@ -353,6 +356,8 @@ EOFTOK:	shld	CURP
 	ret
 
 ; ---- number -------------------------------------------------------------
+LXNUM0:	mvi	b,0		; BC = accumulator (must start at 0)
+	mvi	c,0
 LXNUM:	sui	'0'
 	mov	e,a
 	mvi	d,0
@@ -813,10 +818,11 @@ ALLOC:	lda	CURT
 	jmp	ALC2
 CLC1:	jmp	ALC2
 ALC2:	lhld	DPTR
-	xchg
+	push	h
 	call	ENTADR
 	lxi	d,12
 	dad	d
+	pop	d
 	mov	m,e
 	inx	h
 	mov	m,d
@@ -879,10 +885,11 @@ D1ARR:	call	LEXK		; element count
 	mov	a,c
 	mov	m,a
 	lhld	DPTR		; value(+12) = old DPTR
-	xchg
+	push	h
 	call	ENTADR
 	lxi	d,12
 	dad	d
+	pop	d
 	mov	m,e
 	inx	h
 	mov	m,d
@@ -1029,12 +1036,13 @@ FUNCDF:	lda	ENTRI
 	lxi	d,8
 	dad	d
 	mvi	m,1		; kind func
-	; value(+12) = OUTP (image-relative)
+	; value(+12) = OUTP (image-relative); ENTADR clobbers DE
 	lhld	OUTP
-	xchg
+	push	h
 	call	ENTADR
 	lxi	d,12
 	dad	d
+	pop	d
 	mov	m,e
 	inx	h
 	mov	m,d
@@ -1380,10 +1388,13 @@ SR1:	dcr	b
 	push	b
 	mvi	d,0
 	mov	e,b
-	lxi	h,REFTAB
+	lxi	h,0
 	dad	d
 	dad	h
-	dad	h
+	dad	h		; HL = 4*b
+	xchg
+	lxi	h,REFTAB
+	dad	d
 	mov	c,m
 	inx	h
 	mov	b,m
@@ -2126,7 +2137,17 @@ IO1:	ldax	d
 	shld	SPOFS
 	lxi	b,0
 	call	EMITW
-	mvi	a,0CDh		; call main (ref emitted by MAINREF after PROG)
+	mvi	a,0CDh		; call main (operand patched by MAINREF)
+	call	EMITB
+	lhld	OUTP
+	shld	CALOFS		; where MAINREF writes main's address
+	xra	a
+	call	EMITB		; operand placeholder (2 bytes)
+	call	EMITB
+	mvi	a,0C3h		; jmp 0: the call's return point (must not be
+	call	EMITB		; inside main's body)
+	xra	a
+	call	EMITB
 	call	EMITB
 	ret
 
@@ -2146,7 +2167,23 @@ IO2:	mov	a,m
 	ora	l
 	jz	ERRNM
 	lda	ENTRI
-	call	REFSYM
+	call	ENTADR
+	lxi	d,12
+	dad	d
+	mov	c,m
+	inx	h
+	mov	b,m		; BC = main entry value (image-relative)
+	lxi	h,256
+	dad	b		; HL = main addr in the generated image
+	push	h
+	lhld	CALOFS
+	xchg
+	lxi	h,OUTBUF
+	dad	d		; HL = OUTBUF+CALOFS
+	pop	d
+	mov	m,e
+	inx	h
+	mov	m,d
 	mvi	a,0C3h		; jmp 0
 	call	EMITB
 	lxi	b,0
@@ -2236,10 +2273,13 @@ RW1:	lda	RWI
 	jz	RW9
 	mvi	d,0
 	mov	e,a
-	lxi	h,REFTAB
+	lxi	h,0
 	dad	d
 	dad	h
-	dad	h		; HL = &ref[RWI]
+	dad	h		; HL = 4*RWI
+	xchg
+	lxi	h,REFTAB
+	dad	d		; HL = &ref[RWI]
 	mov	c,m
 	inx	h
 	mov	b,m		; BC = pos
@@ -2280,9 +2320,10 @@ RW1:	lda	RWI
 	jmp	RWB
 RWA:	lxi	h,256
 	dad	b
-RWB:	pop	d		; patch addr
+RWB:	pop	d		; DE = patch addr, HL = value
+	xchg			; HL = patch addr, DE = value
 	mov	m,e
-	inx	d
+	inx	h
 	mov	m,d
 	lda	RWI
 	inr	a
@@ -2368,8 +2409,8 @@ WO2:	ldax	d
 	lxi	d,127
 	dad	d
 	mvi	b,7
-	xra	a
-WO3:	mov	a,h
+WO3:	xra	a		; clear CY each iteration (leaked CY corrupts the chain)
+	mov	a,h
 	rar
 	mov	h,a
 	mov	a,l
@@ -2378,15 +2419,32 @@ WO3:	mov	a,h
 	dcr	b
 	jnz	WO3
 	shld	RECCNT
-WO4:	lxi	d,FCBOUT
+	lxi	h,0
+	shld	DMAOFF
+WO4:	lhld	DMAOFF
+	xchg
+	lxi	h,OUTBUF
+	dad	d		; HL = OUTBUF + record offset
+	mov	e,l
+	mov	d,h		; DE = DMA address for this record
+	mvi	c,26		; set DMA
+	call	5
+	lxi	d,FCBOUT
 	mvi	c,21		; write sequential
 	call	5
+	lhld	DMAOFF
+	lxi	d,128
+	dad	d
+	shld	DMAOFF
 	lhld	RECCNT
 	dcx	h
 	shld	RECCNT
 	mov	a,h
 	ora	l
 	jnz	WO4
+	lxi	d,OUTBUF
+	mvi	c,26		; restore default DMA
+	call	5
 	lxi	d,FCBOUT
 	mvi	c,16		; close
 	call	5
@@ -2567,6 +2625,7 @@ MNOPEN:	db	"OUTPUT ERROR$"
 ; =========================================================================
 
 TMPB:	ds	1
+CALOFS:	ds	2
 TMPW:	ds	2
 DKIN:	ds	1
 COPD:	ds	1
@@ -2610,6 +2669,7 @@ DIMAGE:	ds	2
 SPOFS:	ds	2
 IMGLEN:	ds	2
 RECCNT:	ds	2
+DMAOFF:	ds	2
 SYMTAB:	ds	2560
 REFTAB:	ds	1000
 STEPBUF:	ds	256
