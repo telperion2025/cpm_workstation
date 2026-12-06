@@ -1383,8 +1383,10 @@ STEPRF:	lda	NREFS
 	mov	b,a
 SR1:	dcr	b
 	lda	REFS0
-	cmp	b
-	jnc	SR9
+	mov	e,a
+	mov	a,b
+	cmp	e		; exit when b < REFS0
+	jc	SR9
 	push	b
 	mvi	d,0
 	mov	e,b
@@ -1394,15 +1396,19 @@ SR1:	dcr	b
 	dad	h		; HL = 4*b
 	xchg
 	lxi	h,REFTAB
-	dad	d
+	dad	d		; HL = &ref[b]
+	push	h		; save entry addr
 	mov	c,m
 	inx	h
-	mov	b,m
+	mov	b,m		; BC = pos
 	lhld	STEPDD
-	dad	b
-	mov	m,l
+	dad	b		; HL = STEPDD+pos
+	mov	e,l
+	mov	d,h		; DE = new pos
+	pop	h		; HL = &ref[b]
+	mov	m,e
 	inx	h
-	mov	m,h
+	mov	m,d
 	pop	b
 	jmp	SR1
 SR9:	ret
