@@ -78,7 +78,7 @@ _STARTIMG:
 
 ; =========================================================================
 ; emit helpers. EMITB: A=byte; preserves A, BC, DE; destroys HL only.
-; Output goes to [OUTBASE]+OUTP (normally OUTBUF; STEPBUF for for-steps).
+; Output goes to [OUTBASE]+OUTP (OUTBUF; kept indirect for safety).
 ; =========================================================================
 
 EMITB:	push	psw
@@ -1277,6 +1277,9 @@ STWH:	call	LEXK		; consume the keyword
 	ret
 
 ; for (init; cond; step) body
+; Layout: init; Lcond: cond, jz Lexit, jmp Lbody; [Lstep: step];
+; Lbody: body, jmp Lstep/Lcond; Lexit:
+; The step compiles in place (nest-safe; no side buffer).
 STFOR:	call	LEXK		; consume the keyword
 	mvi	a,40		; '('
 	call	EXPEC
@@ -1291,142 +1294,82 @@ FO0:	call	EXPR
 FO1:	mvi	a,59		; ';'
 	call	EXPEC
 	call	NEWLAB
-	sta	FORL1
+	sta	FORL1		; cond label
 	call	DEFLAB
+	call	NEWLAB
+	sta	FORL2		; exit label
+	xra	a
+	sta	STEPN		; no step yet
 	lda	TOKT
 	cpi	4
 	jnz	FO2
 	lda	TOKV
 	cpi	59
-	jz	FO2B
+	jz	FO2E		; empty cond: no test emitted
 FO2:	call	EXPR
 	call	VALIFLV
-	call	NEWLAB
-	sta	FORL2
 	mvi	a,7Ch
 	call	EMITB
-	mvi	a,0B5h	; ora l
+	mvi	a,0B5h		; ora l
 	call	EMITB
 	lda	FORL2
 	mov	b,a
-	mvi	a,0CAh	; jz exit
+	mvi	a,0CAh		; jz exit
 	call	LEMIT
-	jmp	FO3
-FO2B:	call	NEWLAB
-	sta	FORL2
+FO2E:	call	NEWLAB
+	sta	FORL3		; body label
+	lda	FORL3
+	mov	b,a
+	mvi	a,0C3h		; jmp body (first entry skips the step)
+	call	LEMIT
 FO3:	mvi	a,59		; ';'
 	call	EXPEC
-	lxi	h,0
-	shld	STEPD
 	lda	TOKT
 	cpi	4
-	jnz	FO3S		; not an op token: a step expression follows
+	jnz	FO4S
 	lda	TOKV
 	cpi	41		; ')': no step
 	jz	FO4
-FO3S:	; compile step into STEPBUF
-	lhld	OUTP
-	shld	STEPDD
-	lda	NREFS
-	sta	REFS0
-	lxi	h,STEPBUF
-	shld	OUTBASE
-	lxi	h,0
-	shld	OUTP
+FO4S:	call	NEWLAB
+	sta	FORL4		; step label
+	call	DEFLAB
+	mvi	a,1
+	sta	STEPN
 	call	EXPR
 	call	VALIFLV
-	lhld	OUTP
-	shld	STEPD
-	lda	NREFS
-	sta	REFS1		; refs REFS0..REFS1-1 are step refs
-	lxi	h,OUTBUF
-	shld	OUTBASE
-	lhld	STEPDD
-	shld	OUTP
+	lda	FORL1
+	mov	b,a
+	mvi	a,0C3h		; jmp cond (step falls back to the test)
+	call	LEMIT
 FO4:	mvi	a,41		; ')'
 	call	EXPEC
-	call	NEWLAB
-	sta	FORL3
-	lda	FORL3
-	mov	b,a
-	lda	FORL2
-	mov	c,a
-	call	PUSHL
-	call	STMT
 	lda	FORL3
 	call	DEFLAB
-	lhld	STEPD
-	mov	a,h
-	ora	l
-	jz	FO5
-	mov	b,h
-	mov	c,l
-	push	h		; save STEPD
-	lhld	OUTP
-	call	STEPRF		; retarget step refs to the copy destination
-	pop	h
-	mov	b,h
-	mov	c,l
-	lxi	d,STEPBUF
-FOCP:	ldax	d
-	call	EMITB
-	inx	d
-	dcx	b
-	mov	a,b
-	ora	c
-	jnz	FOCP
-FO5:	lda	FORL1
-	mov	b,a
-	mvi	a,0C3h	; jmp cond
+	lda	STEPN
+	ora	a
+	jz	FO4N
+	lda	FORL4
+	mov	b,a		; continue -> step
+	jmp	FO4P
+FO4N:	lda	FORL1
+	mov	b,a		; continue -> cond
+FO4P:	lda	FORL2
+	mov	c,a		; break -> exit
+	call	PUSHL
+	call	STMT
+	call	POPL
+	lda	STEPN
+	ora	a
+	jz	FO5N
+	lda	FORL4
+	jmp	FO5E
+FO5N:	lda	FORL1
+FO5E:	mov	b,a
+	mvi	a,0C3h		; jmp step (or cond)
 	call	LEMIT
 	lda	FORL2
 	call	DEFLAB
 	ret
-
-; patch step-buffer refs: pos += delta (HL) for step refs REFS0..REFS1-1.
-; Step refs were recorded with STEPBUF-relative pos; delta is the
-; OUTBUF position the step code is copied to (FOCP).
-STEPRF:	shld	TMPW
-	lda	NREFS
-	ora	a
-	rz
-	mov	b,a
-SR1:	dcr	b
-	lda	REFS0
-	mov	e,a
-	mov	a,b
-	cmp	e		; exit when b < REFS0
-	jc	SR9
-	lda	REFS1
-	mov	e,a
-	mov	a,b
-	cmp	e		; skip non-step refs (b >= REFS1)
-	jnc	SR1
-	push	b
-	mvi	d,0
-	mov	e,b
-	lxi	h,0
-	dad	d
-	dad	h
-	dad	h		; HL = 4*b
-	xchg
-	lxi	h,REFTAB
-	dad	d		; HL = &ref[b]
-	push	h
-	mov	c,m
-	inx	h
-	mov	b,m		; BC = pos
-	lhld	TMPW
-	dad	b		; HL = delta+pos
-	mov	e,l
-	mov	d,h
-	pop	h		; HL = &ref[b]
-	mov	m,e
-	inx	h
-	mov	m,d
-	pop	b
-	jmp	SR1
-SR9:	ret
 
 ; return
 STRET:	call	LEXK
@@ -2680,8 +2623,6 @@ LTABN:	ds	1
 LNXT:	ds	1
 LSTKP:	ds	1
 RWI:	ds	1
-REFS0:	ds	1
-REFS1:	ds	1
 ARITY:	ds	1
 ARGC:	ds	1
 PCUR:	ds	1
@@ -2694,11 +2635,11 @@ WH2:	ds	1
 FORL1:	ds	1
 FORL2:	ds	1
 FORL3:	ds	1
+FORL4:	ds	1
+STEPN:	ds	1
 LSTK:	ds	32
 LVAL:	ds	128
 LTAB:	ds	768
-STEPD:	ds	2
-STEPDD:	ds	2
 OUTBASE:	ds	2
 OUTP:	ds	2
 DPTR:	ds	2
@@ -2710,7 +2651,6 @@ RECCNT:	ds	2
 DMAOFF:	ds	2
 SYMTAB:	ds	2560
 REFTAB:	ds	1000
-STEPBUF:	ds	256
 SRCB:	ds	4096
 OUTBUF:	ds	8192
 DATAB:	ds	4096
