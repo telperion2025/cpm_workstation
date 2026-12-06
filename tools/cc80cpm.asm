@@ -793,10 +793,13 @@ NS1:	mov	m,a
 	inx	h
 	mvi	m,0		; count
 	inx	h		; +12 value
-	lhld	TOKV
-	mov	m,l
+	push	h		; HL = entry+12 (patch addr)
+	lhld	TOKV		; HL = value
+	xchg			; DE = value
+	pop	h		; HL = entry+12
+	mov	m,e
 	inx	h
-	mov	m,h
+	mov	m,d
 	inx	h
 	mvi	m,255		; link
 	lda	ENTRI
@@ -1218,6 +1221,8 @@ STIF:	call	LEXK		; consume the keyword
 	mov	b,a
 	mvi	a,0CAh	; jz
 	call	LEMIT
+	mvi	a,41		; ')'
+	call	EXPEC
 	lda	IF1
 	push	psw		; nested STMTs clobber IF1
 	call	STMT
@@ -1880,6 +1885,7 @@ PR2:	cpi	3
 	mvi	a,21h
 	call	EMITB
 	call	NEWSTR
+	lda	ENTRI		; REFSYM takes the strlit index in A
 	call	REFSYM
 	xra	a
 	sta	LVF
