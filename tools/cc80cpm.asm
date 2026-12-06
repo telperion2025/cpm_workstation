@@ -1215,7 +1215,7 @@ STIF:	call	LEXK		; consume the keyword
 	call	VALIFLV
 	mvi	a,7Ch		; mov a,h
 	call	EMITB
-	mvi	a,0B4h	; ora l
+	mvi	a,0B5h	; ora l
 	call	EMITB
 	lda	IF1
 	mov	b,a
@@ -1256,7 +1256,7 @@ STWH:	call	LEXK		; consume the keyword
 	call	VALIFLV
 	mvi	a,7Ch
 	call	EMITB
-	mvi	a,0B4h
+	mvi	a,0B5h	; ora l
 	call	EMITB
 	call	NEWLAB
 	sta	WH2
@@ -1308,7 +1308,7 @@ FO2:	call	EXPR
 	sta	FORL2
 	mvi	a,7Ch
 	call	EMITB
-	mvi	a,0B4h
+	mvi	a,0B5h	; ora l
 	call	EMITB
 	lda	FORL2
 	mov	b,a
@@ -1542,7 +1542,7 @@ LO1:	lda	TOKT
 	sta	TMPB
 	mvi	a,7Ch		; mov a,h
 	call	EMITB
-	mvi	a,0B4h	; ora l
+	mvi	a,0B5h	; ora l
 	call	EMITB
 	lda	TMPB
 	mov	b,a
@@ -1705,7 +1705,7 @@ BINEMIT:
 	lda	COPD
 	cpi	43
 	jnz	BE1
-	mvi	a,29h		; dad d
+	mvi	a,19h		; dad d
 	call	EMITB
 	ret
 BE1:	cpi	45
@@ -2341,30 +2341,37 @@ LW1:	lda	RWI
 	jz	LW9
 	mvi	d,0
 	mov	e,a
+	push	psw		; keep RWI
+	lxi	h,0
+	dad	d
+	dad	d		; 2*RWI
+	dad	d		; 3*RWI
+	xchg			; DE = 3*RWI
 	lxi	h,LTAB
-	dad	d
-	dad	d
 	dad	d		; HL = &LTAB[RWI*3]
 	mov	c,m
 	inx	h
 	mov	b,m		; BC = pos
 	inx	h
-	mov	e,m		; E = label
+	mov	e,m
+	mvi	d,0		; DE = label
 	lxi	h,OUTBUF
 	dad	b
 	push	h		; patch addr
 	lxi	h,LVAL
-	mvi	d,0
-	dad	d		; HL = &LVAL[label]
+	dad	d
+	dad	d		; LVAL entries are words: +2*label
 	mov	c,m
-	mvi	b,0
+	inx	h
+	mov	b,m		; BC = LVAL[label] (word)
 	lxi	h,256
 	dad	b		; HL = LVAL[label]+0100h
-	pop	d
+	pop	d		; DE = patch addr
+	xchg			; HL = patch addr, DE = value
 	mov	m,e
-	inx	d
+	inx	h
 	mov	m,d
-	lda	RWI
+	pop	psw
 	inr	a
 	sta	RWI
 	jmp	LW1
