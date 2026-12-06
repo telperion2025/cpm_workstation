@@ -814,11 +814,11 @@ fl1:	mov	c,m
 	cmp	d
 	jz	fl8
 fl2:	pop	h
-	mov	a,m		; len at rec+2
-	adi	2
-	mov	e,a
-	mvi	d,0
-	dad	d
+	mov	c,m		; len at rec+2
+	mvi	b,0
+	inx	b
+	inx	b		; BC = len+2
+	dad	b		; DE (target) preserved
 	jmp	fl1
 fl8:	pop	h
 	dcx	h
@@ -1189,6 +1189,7 @@ PARVAR:
 	jnz	pva2
 	call	ARAUTO
 pva2:	pop	d		; DE = index
+	push	d		; keep on stack for pvaok
 	lhld	DESW		; recheck dim after autodim
 	mov	c,m
 	inx	h
@@ -1602,8 +1603,8 @@ STGOTO:
 	jmp	GOTOTAIL
 
 STGOSUB:
-	call	PUSHSUB
-	call	PARSNUM
+	call	PARSNUM		; result stays in NUMACC
+	call	PUSHSUB		; save TXTP/RECP after the target number
 	jmp	GOTOTAIL
 
 STRETURN:
@@ -2709,6 +2710,7 @@ PPVAR:
 	jnz	ppva2
 	call	ARAUTO
 ppva2:	pop	d		; index
+	push	d		; keep on stack for ppvaok
 	lhld	DESW
 	mov	c,m
 	inx	h
