@@ -213,6 +213,59 @@ def test_banking(t):
     t.true("bnkcal into bank 1", b"CALL OK" in out)
 
 
+CC80_PROGRAMS = {
+    # source -> (name, expected console fragment, extra keys or None)
+    "hello.c":   ("HELLO", b"Hello, CP/M world!", None),
+    "arrays.c":  ("ARRAYS", b"150", None),
+    "while.c":   ("WHILE", b"0 1 2 3 4 5 6 7 8 9", None),
+    "localarr.c": ("LOCARR", b"45", None),
+    "nested.c":  ("NESTED", b"4681012141618", None),
+    "ifzero.c":  ("IFZERO", b"OK", None),
+    "cmp.c":     ("CMP", b"A\nB\nC\nD\nE\nF\nG\nH\nI\nJ\nK\nL\nM\nN", None),
+    "sieve.c":   ("SIEVE", b"25", None),
+    "demo.c":    ("DEMO", b"2 3 5 7 11 13 17 19 23 29", None),
+    "echo.c":    ("ECHO", b"HH", "HI\rX\r"),
+}
+
+
+def test_cc80(t):
+    """Compile tests/cc80/*.c with cc80, assemble, run under real CCP."""
+    import subprocess
+    import tools.cc80 as cc80
+    from tools.asm80 import Assembler
+    tmp = tempfile.mkdtemp()
+    for src_name, (name, want, keys) in sorted(CC80_PROGRAMS.items()):
+        src = os.path.join("tests", "cc80", src_name)
+        with open(src) as f:
+            asm_text = cc80.compile_source(f.read())
+        asm_path = os.path.join(tmp, src_name + ".asm")
+        with open(asm_path, "w") as f:
+            f.write(asm_text)
+        a = Assembler()
+        a.assemble(asm_path, 0x0100)
+        com = bytearray()
+        for _start, data in a.segments:
+            com += data
+        com_path = os.path.join(tmp, name + ".COM")
+        with open(com_path, "wb") as f:
+            f.write(com)
+        img_a = os.path.join(tmp, name.lower() + ".img")
+        disks.format_image(img_a, disks.FLOPPY)
+        r = subprocess.run([sys.executable, "tools/cpmfs.py", img_a,
+                            "put", name + ".COM", com_path])
+        t.eq("cc80 %s cpmfs rc" % src_name, r.returncode, 0)
+        with open("assets/cpm_sys.bin", "rb") as f:
+            sysimg = f.read()
+        m = make_machine(sysimg, bios_base=0xF600,
+                         disk_a=disks.load_drive(img_a, disks.FLOPPY))
+        m.boot(0xF600)
+        m.run(steps=400_000)
+        out = run_keys(m, name + "\r" + (keys or ""), budget=8_000_000)
+        t.true("cc80 %s output" % src_name, want in out)
+        t.true("cc80 %s warm boot" % src_name,
+               out.endswith(b"A>") or out.endswith(b"\r\nA>"))
+
+
 def main():
     print("building system image ...")
     build_mod.build(verbose=False)
