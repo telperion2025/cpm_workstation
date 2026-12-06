@@ -1341,7 +1341,6 @@ FO3S:	; compile step into STEPBUF
 	shld	OUTBASE
 	lhld	STEPDD
 	shld	OUTP
-	call	STEPRF
 FO4:	mvi	a,41		; ')'
 	call	EXPEC
 	call	NEWLAB
@@ -1360,6 +1359,12 @@ FO4:	mvi	a,41		; ')'
 	jz	FO5
 	mov	b,h
 	mov	c,l
+	push	h		; save STEPD
+	lhld	OUTP
+	call	STEPRF		; retarget step refs to the copy destination
+	pop	h
+	mov	b,h
+	mov	c,l
 	lxi	d,STEPBUF
 FOCP:	ldax	d
 	call	EMITB
@@ -1376,8 +1381,11 @@ FO5:	lda	FORL1
 	call	DEFLAB
 	ret
 
-; patch step-buffer refs: pos += STEPDD for refs REFS0..NREFS-1
-STEPRF:	lda	NREFS
+; patch step-buffer refs: pos += delta (HL) for refs REFS0..NREFS-1.
+; Step refs were recorded with STEPBUF-relative pos; delta is the
+; OUTBUF position the step code is copied to (FOCP).
+STEPRF:	shld	TMPW
+	lda	NREFS
 	ora	a
 	rz
 	mov	b,a
@@ -1397,14 +1405,14 @@ SR1:	dcr	b
 	xchg
 	lxi	h,REFTAB
 	dad	d		; HL = &ref[b]
-	push	h		; save entry addr
+	push	h
 	mov	c,m
 	inx	h
 	mov	b,m		; BC = pos
-	lhld	STEPDD
-	dad	b		; HL = STEPDD+pos
+	lhld	TMPW
+	dad	b		; HL = delta+pos
 	mov	e,l
-	mov	d,h		; DE = new pos
+	mov	d,h
 	pop	h		; HL = &ref[b]
 	mov	m,e
 	inx	h
