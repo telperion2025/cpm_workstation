@@ -353,22 +353,19 @@ EOFTOK:	shld	CURP
 	ret
 
 ; ---- number -------------------------------------------------------------
-LXNUM:	mov	e,a
-	sui	'0'
+LXNUM:	sui	'0'
 	mov	e,a
 	mvi	d,0
-	push	d		; digit
 	push	h		; src ptr
+	push	d		; digit
 	mov	h,b
-	mov	l,c
+	mov	l,c		; HL = acc
 	dad	h		; 2*acc
 	push	h
 	dad	h		; 4*acc
 	dad	h		; 8*acc
 	pop	d		; DE = 2*acc
 	dad	d		; HL = 10*acc
-	mov	b,h
-	mov	c,l		; BC = 10*acc
 	pop	d		; DE = digit
 	dad	d		; HL = 10*acc + digit
 	mov	b,h
@@ -1945,8 +1942,10 @@ PR6:	mvi	a,0D1h	; pop d (base)
 	jmp	PR5
 PR9:	ret
 
-; CALLFN: TMPB = symbol index, current token = after '('.
-CALLFN:	lda	TMPB
+; CALLFN: TMPB = symbol index, current token = '('.
+CALLFN:	mvi	a,40		; consume '('
+	call	EXPEC
+	lda	TMPB
 	sta	ENTRI
 	call	ENTADR
 	lxi	d,8

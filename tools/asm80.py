@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""asm80 — a two-pass 8080 cross-assembler (AS-syntax subset).
+"""asm80  a two-pass 8080 cross-assembler (AS-syntax subset).
 
 Assembles the Lineo-licensed Digital Research CP/M 2.2 sources
 (ccp.asm, bdos.asm, reformatted by Eric Smith for Macro Assembler AS)
@@ -18,7 +18,7 @@ import re
 import sys
 
 REGS = {"b": 0, "c": 1, "d": 2, "e": 3, "h": 4, "l": 5, "m": 6, "a": 7}
-RP_LXI = {"b": 0, "d": 1, "h": 2, "sp": 3}
+RP_LXI = {"b": 0, "d": 1, "h": 2, "sp": 3, "bc": 0, "de": 1, "hl": 2}
 RP_PUSH = {"b": 0, "d": 1, "h": 2, "psw": 3}
 
 ONE_BYTE = {
