@@ -153,33 +153,27 @@ INITALL:
 CLRVARS:
 	lxi	h,NUMV
 	lxi	b,NUMVSZ
-	mvi	a,0
-cv1:	mov	m,a
+	mvi	e,0
+cv1:	mov	m,e
 	inx	h
-	mov	a,b
-	ora	c
 	dcx	b
 	mov	a,b
 	ora	c
 	jnz	cv1
 	lxi	h,STRV
 	lxi	b,STRVSZ
-	mvi	a,0FFh
-cv2:	mov	m,a
+	mvi	e,0FFh
+cv2:	mov	m,e
 	inx	h
-	mov	a,b
-	ora	c
 	dcx	b
 	mov	a,b
 	ora	c
 	jnz	cv2
 	lxi	h,ARRD
 	lxi	b,ARRDSZ
-	mvi	a,0FFh
-cv3:	mov	m,a
+	mvi	e,0FFh
+cv3:	mov	m,e
 	inx	h
-	mov	a,b
-	ora	c
 	dcx	b
 	mov	a,b
 	ora	c
@@ -621,8 +615,6 @@ INSLN:
 	mov	a,b
 	sta	INSLEN
 	lxi	h,PROGB
-	inx	h
-	inx	h
 	shld	PGWALK
 ins1:	lhld	PGWALK
 	mov	e,m
@@ -640,8 +632,10 @@ ins1:	lhld	PGWALK
 	jc	ins3
 	jmp	ins4
 ins3:	lhld	PGWALK
-	mov	a,m
-	adi	4
+	inx	h
+	inx	h
+	mov	a,m		; len
+	adi	2
 	mov	e,a
 	mvi	d,0
 	dad	d
@@ -660,13 +654,11 @@ ins4:	lda	INSLEN
 	mov	a,h
 	sbb	d
 	jnc	insOOM
-	; move up: src = PGWALK-2
+	; move up: src = PGWALK (record start)
 	lda	INSSZ
 	mov	b,a
 	mvi	c,0
 	lhld	PGWALK
-	dcx	h
-	dcx	h
 	shld	MVSRC
 	dad	b
 	shld	MVDST
@@ -730,8 +722,6 @@ insdel:
 ; DELOLD: delete record at PGWALK-2
 DELOLD:
 	lhld	PGWALK
-	dcx	h
-	dcx	h
 	shld	MVDST
 	lxi	d,2
 	dad	d
@@ -777,8 +767,6 @@ DELLN:
 	mov	a,e
 	sta	INSNUM
 	lxi	h,PROGB
-	inx	h
-	inx	h
 	shld	PGWALK
 dl1:	lhld	PGWALK
 	mov	e,m
@@ -798,8 +786,10 @@ dl1:	lhld	PGWALK
 dl2:	call	DELOLD
 	ret
 dl3:	lhld	PGWALK
+	inx	h
+	inx	h
 	mov	a,m
-	adi	4
+	adi	2
 	mov	e,a
 	mvi	d,0
 	dad	d
@@ -825,7 +815,7 @@ fl1:	mov	c,m
 	jz	fl8
 fl2:	pop	h
 	mov	a,m		; len at rec+2
-	adi	4
+	adi	2
 	mov	e,a
 	mvi	d,0
 	dad	d
@@ -1507,17 +1497,25 @@ in2:	call	PARVAR
 	lda	TYF
 	ora	a
 	jnz	PTMI
+	shld	INVAL
 	jmp	in3
 instr:	call	STRRD
+	shld	INVAL
+	mov	a,b
+	sta	INVALB
 in3:	lhld	INSAVE
 	shld	TXTP
 	call	INRST
 	lda	BKSTR
 	ora	a
 	jnz	in3s
+	lhld	INVAL
 	call	STORENUM
 	jmp	in4
-in3s:	call	STORESTR
+in3s:	lhld	INVAL
+	lda	INVALB
+	mov	b,a
+	call	STORESTR
 in4:	call	SKIPSP
 	call	GETA
 	cpi	C_COMMA
@@ -1834,6 +1832,9 @@ nxdo:	call	FRADR
 	inx	h
 	mov	a,m
 	mov	d,a		; DE = step
+	mov	a,d
+	ani	80h
+	push	psw		; step-negative flag
 	mov	a,c
 	add	e
 	mov	e,a
@@ -1849,8 +1850,7 @@ nxdo:	call	FRADR
 	mov	c,m
 	inx	h
 	mov	b,m		; BC = limit
-	mov	a,d
-	ani	80h
+	pop	psw
 	jnz	nxneg
 	mov	h,b
 	mov	l,c
@@ -2367,7 +2367,6 @@ pnt1:	call	PNOT
 	mov	a,h
 	cma
 	mov	h,a
-	inx	h
 	ret
 
 PREL:
@@ -2618,11 +2617,17 @@ PPRIM:
 ppvv:	jmp	PPVAR
 pppar:	call	ADV
 	call	PEXPR
+	shld	FRET
+	mov	a,b
+	sta	FRET2
 	call	SKIPSP
 	call	GETA
 	cpi	C_RP
 	jnz	PSYN
 	call	ADV
+	lhld	FRET
+	lda	FRET2
+	mov	b,a
 	ret
 ppnum:	call	PARSNUM
 	mvi	a,0
@@ -3181,11 +3186,13 @@ FARGN:				; '(' expr ')' -> HL numeric
 	lda	TYF
 	ora	a
 	jnz	PTMI
+	shld	FRET
 	call	SKIPSP
 	call	GETA
 	cpi	C_RP
 	jnz	PSYN
 	call	ADV
+	lhld	FRET
 	ret
 
 FARGS:				; '(' expr ')' -> HL ptr, B len (string)
@@ -3198,11 +3205,17 @@ FARGS:				; '(' expr ')' -> HL ptr, B len (string)
 	lda	TYF
 	ora	a
 	jz	PTMI
+	shld	FRET
+	mov	a,b
+	sta	FRET2
 	call	SKIPSP
 	call	GETA
 	cpi	C_RP
 	jnz	PSYN
 	call	ADV
+	lhld	FRET
+	lda	FRET2
+	mov	b,a
 	ret
 
 FABS:	call	FARGN
@@ -3332,12 +3345,16 @@ fv2:	lda	VALEN
 	dad	h
 	dad	h
 	pop	d
-	dad	d
+	dad	d		; HL = 10a
+	mov	b,h
+	mov	c,l		; BC = 10a
 	lhld	VAPTR
 	mov	a,m
 	sui	48
 	mov	e,a
 	mvi	d,0
+	mov	h,b
+	mov	l,c		; HL = 10a
 	dad	d
 	shld	VACC
 	lhld	VAPTR
@@ -3819,6 +3836,11 @@ VASGN:	ds	1
 VACC:	ds	2
 SCMPW:	ds	2
 ISDT:	ds	1
+VAEIDX:	ds	2
+FRET:	ds	2
+FRET2:	ds	1
+INVAL:	ds	2
+INVALB:	ds	1
 CHRV:	ds	1
 
 NUMV:	ds	572		; 286 numeric vars (letter*11 + digit)
