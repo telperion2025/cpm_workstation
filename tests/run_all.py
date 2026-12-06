@@ -266,6 +266,22 @@ def test_cc80(t):
                out.endswith(b"A>") or out.endswith(b"\r\nA>"))
 
 
+def test_cc80cpm(t):
+    """CC80.COM: CP/M-resident C compiler battery (bare-8080 harness)."""
+    sys.path.insert(0, HERE)
+    from cc80cpm_bare import (build_cc80_com, compile_program, run_program,
+                              PROGRAMS)
+    img = build_cc80_com()
+    for name, (want, keys) in sorted(PROGRAMS.items()):
+        src = os.path.join("tests", "cc80", name + ".c")
+        with open(src, "rb") as f:
+            source = f.read()
+        com = compile_program(img, name + ".c", source)
+        t.true("cc80cpm %s compiled" % name, len(com) > 0)
+        out = run_program(com, keys)
+        t.eq("cc80cpm %s output" % name, out, want)
+
+
 def test_forth(t):
     sys.path.insert(0, HERE)
     from forth_bare import ForthHarness, BATTERY
