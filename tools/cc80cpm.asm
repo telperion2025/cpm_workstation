@@ -1206,7 +1206,8 @@ STDCL:	lda	TOKV
 	jmp	DECL1
 
 ; if
-STIF:	mvi	a,40		; '('
+STIF:	call	LEXK		; consume the keyword
+	mvi	a,40		; '('
 	call	EXPEC
 	call	NEWLAB
 	sta	IF1
@@ -1245,7 +1246,8 @@ SI1:	lda	IF1
 	ret
 
 ; while
-STWH:	mvi	a,40		; '('
+STWH:	call	LEXK		; consume the keyword
+	mvi	a,40		; '('
 	call	EXPEC
 	call	NEWLAB
 	sta	WH1
@@ -1278,7 +1280,8 @@ STWH:	mvi	a,40		; '('
 	ret
 
 ; for (init; cond; step) body
-STFOR:	mvi	a,40		; '('
+STFOR:	call	LEXK		; consume the keyword
+	mvi	a,40		; '('
 	call	EXPEC
 	lda	TOKT
 	cpi	4
@@ -1927,7 +1930,7 @@ PRV:	mvi	a,21h		; lxi h,addr
 	sta	LVT
 	mvi	a,1
 	sta	LVF
-	call	LEXK
+	; token after the id was already consumed in PR4
 PR5:	lda	TOKT
 	cpi	4
 	jnz	PR9
@@ -2522,15 +2525,15 @@ START:	lxi	sp,CCSPEND
 	; builtins
 	lxi	h,BTABT
 	mvi	b,5
-SB1:	push	b
+BT1:	push	b
 	lxi	d,TOKN
 	mvi	c,8
-SB2:	mov	a,m
+BT2:	mov	a,m
 	stax	d
 	inx	h
 	inx	d
 	dcr	c
-	jnz	SB2
+	jnz	BT2
 	push	h		; HL = table ptr + 8 (code/cell/routine)
 	call	NEWENT
 	call	ENTADR
@@ -2567,7 +2570,7 @@ SB2:	mov	a,m
 	pop	b
 	xchg		; HL = next table entry
 	dcr	b
-	jnz	SB1
+	jnz	BT1
 	call	LOADSRC
 	call	INITOUT
 	call	PROG
