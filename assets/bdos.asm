@@ -2962,3 +2962,12 @@ rcount:	ds	byte	;record count in current fcb
 extval:	ds	byte	;extent number and extmsk
 vrecord:ds	word	;current virtual record
 arecord:ds	word	;current actual record
+arecord1:	ds	word	;current actual block# * blkmsk
+
+;	local variables for directory access
+dptr:	ds	byte	;directory pointer 0,1,2,3
+dcnt:	ds	word	;directory counter 0,1,...,dirmax
+drec:	ds	word	;directory record 0,1,...,dirmax/4
+
+bios	equ	($ & 0ff00h)+100h	;next module
+	end

@@ -1,7 +1,7 @@
 """i8080 — from-scratch Intel 8080 core for CPM_Workstation.
 
 State: A, B, C, D, E, H, L, SP, PC, flags (Z S P CY AC).
-Undefined opcodes (08,10,18,20,28,30,38,D9,DD,ED,FD) count as faults
+Undefined opcodes (08,10,18,20,28,30,38,CB,D9,DD,ED,FD) count as faults
 but execute as NOP so stray execution is observable, not fatal.
 """
 import sys
@@ -136,37 +136,38 @@ class I8080:
         self.hl = r & 0xFFFF
 
     def _daa(self):
-        adj = 0
+        # Intel 8080 manual, sequential: adjust the low nibble first,
+        # then test the *updated* high nibble.
         cy = self.cy
         if (self.a & 0x0F) > 9 or self.ac:
-            adj |= 0x06
-            carry = (self.a + 0x06) > 0xFF
             self.ac = 1
-            cy = cy or carry
+            if self.a + 0x06 > 0xFF:
+                cy = 1
+            a = self.a + 0x06
         else:
             self.ac = 0
-        if (self.a >> 4) > 9 or self.cy or ((self.a + (adj & 0x0F)) > 0xFF and adj):
-            adj |= 0x60
+            a = self.a
+        if (a >> 4) > 9 or self.cy:
+            a += 0x60
             cy = 1
-        if adj:
-            r = (self.a + adj) & 0xFF
-        else:
-            r = self.a
+        r = a & 0xFF
         self.cy = cy
         self._set_zsp(r)
         self.a = r
 
+    # Real 8080 flag byte: S=bit7, Z=bit6, 0=bit5, AC=bit4, 0=bit3,
+    # P=bit2, 1=bit1 (always), CY=bit0.
     def flags_byte(self):
-        f = 0x02 if self.zf else 0
+        f = 0x02                    # bit 1 always set on the 8080
+        f |= 0x40 if self.zf else 0
         f |= 0x10 if self.ac else 0
         f |= 0x04 if self.pf else 0
-        f |= 0x40  # bit 6 always set
         f |= 0x80 if self.sf else 0
         f |= 0x01 if self.cy else 0
         return f
 
     def set_flags_byte(self, f):
-        self.zf = 1 if f & 0x02 else 0
+        self.zf = 1 if f & 0x40 else 0
         self.ac = 1 if f & 0x10 else 0
         self.pf = 1 if f & 0x04 else 0
         self.sf = 1 if f & 0x80 else 0
@@ -197,15 +198,28 @@ class I8080:
 
     # ------------------------------------------------------- execution
     def step(self):
+        """Execute one instruction; a halted CPU executes nothing and
+        consumes no cycles until interrupt()/reset clears `halted`."""
+        if self.halted:
+            return 0
         op = self.fetch()
         return self.execute(op)
+
+    def interrupt(self, opcode):
+        """Drive one instruction onto the bus as an interrupt (RST or
+        any opcode). Honors ien; clears `halted` like real silicon."""
+        if not self.ien:
+            return 0
+        self.halted = False
+        return self.execute(opcode)
 
     def execute(self, op):
         hi = op >> 3
         lo3 = op & 7
 
         # 1-byte NOPs / undefined
-        if op in (0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0xD9, 0xDD, 0xED, 0xFD):
+        if op in (0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0xCB,
+                  0xD9, 0xDD, 0xED, 0xFD):
             if op != 0x00:
                 self.fault_count += 1
             return 4
@@ -213,7 +227,8 @@ class I8080:
         # mov r,r
         if 0x40 <= op <= 0x7F:
             if op == 0x76:
-                self.ien = 0
+                # HLT halts the processor but leaves the interrupt
+                # flip-flops alone (only EI/DI change ien).
                 self.halted = True
                 return 7
             src = op & 7
@@ -329,9 +344,6 @@ class I8080:
             self.l = self.rd(addr)
             self.h = self.rd((addr + 1) & 0xFFFF)
             return 16
-        if op == 0x21:
-            self.hl = self.fetch16()
-            return 10
 
         # stack
         if op in (0xC5, 0xD5, 0xE5, 0xF5):
@@ -384,14 +396,16 @@ class I8080:
             if self._cond(((op - 0xC4) & 0x38) >> 3):
                 self.push16(self.pc)
                 self.pc = addr
-            return 17 if op in (0xC4, 0xCC, 0xD4, 0xDC, 0xE4, 0xEC, 0xF4, 0xFC) else 11
+                return 17          # taken: full call
+            return 11               # not taken: fetch+discard only
         if op == 0xC9:
             self.pc = self.pop16()
             return 10
         if op in (0xC0, 0xC8, 0xD0, 0xD8, 0xE0, 0xE8, 0xF0, 0xF8):
             if self._cond(((op - 0xC0) & 0x38) >> 3):
                 self.pc = self.pop16()
-            return 11 if ((op - 0xC0) & 0x38) else 5
+                return 11          # taken: pop + jump
+            return 5                # not taken
         if op == 0xE9:  # unreachable (pchl above); keep for safety
             self.pc = self.hl
             return 5
@@ -469,5 +483,7 @@ class I8080:
     def run(self, steps):
         total = 0
         for _ in range(steps):
+            if self.halted:
+                break
             total += self.step()
         return total
