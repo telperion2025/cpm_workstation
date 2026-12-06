@@ -43,8 +43,8 @@ def build_blob():
     for i in range(0, len(data), 16):
         row = ",".join("%d" % b for b in data[i:i + 16])
         lines.append("\tdb\t" + row)
-    for s in RT_SYMS:
-        v = asm.symbol(s)
+    for s in RT_SYMS + ["rt_len"]:
+        v = asm.symbol(s) if s != "rt_len" else len(data)
         if v is None:
             raise SystemExit("cc80gen: %s not found in cc80rt.asm" % s)
         lines.append("%s\tequ\t0%04Xh" % (s.upper(), v))
