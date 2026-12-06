@@ -59,9 +59,10 @@ usrcode	equ	0f000h
 	jmp	writef
 	jmp	listst
 	jmp	sectran
-	jmp	bnkcal		;extra 17: banked call [TBD M5]
-	jmp	bnkcpy		;extra 18: bank copy   [TBD M5]
+	jmp	bnkcal		;extra 17: banked call (bank 1)
+	jmp	bnkcpy		;extra 18: copy bank 1 -> bank 0
 	jmp	bnkget		;extra 19: current bank
+	jmp	bnkcpyr		;extra 20: copy bank 0 -> bank 1
 
 ; ------------------------------------------------------- console etc
 constf:	in	constat
@@ -160,10 +161,9 @@ writel:	mov	a,m
 ; ------------------------------------------------------- banked RAM
 bnkget:	in	bankport
 	ret
-bnkcal:	mvi	a,0ffh		;not implemented yet [TBD M5]
-	ret
-bnkcpy:	mvi	a,0ffh		;not implemented yet [TBD M5]
-	ret
+bnkcal:	jmp	tcal		;trampoline cores (top page)
+bnkcpy:	jmp	tcpyp
+bnkcpyr: jmp	tcpyr
 
 ; ------------------------------------------------------------ boot
 boot:	xra	a
@@ -206,7 +206,7 @@ csv1:	ds	16
 csv2:	ds	16
 alv0:	ds	32
 alv1:	ds	32
-alv2:	ds	160
+alv2:	ds	320	;hard disk: (dsm+1)/8 = 320 bytes
 secno:	ds	1
 dmaddr:	ds	2
 curdrv:	ds	1
@@ -217,19 +217,68 @@ dph1:	dw	0,0,0,0,dirbuf,dpb0,csv1,alv1
 dph2:	dw	0,0,0,0,dirbuf,dpb2,csv2,alv2
 dpb0:	dw	26		;spt
 	db	3,7,0		;bsh,blm,exm
-	dw	242,63		;dsm,drm
+	dw	249,63		;dsm (77x26x128 /1KB),drm
 	db	0c0h,0		;al0,al1
-	dw	16,0		;cks,off
+	dw	16,0		;cks,off (no reserved tracks)
 dpb2:	dw	64		;spt
 	db	4,15,0		;bsh,blm,exm
-	dw	1279,1023	;dsm,drm
+	dw	2559,1023	;dsm (2560 x 2KB),drm
 	db	0c0h,0		;al0,al1
 	dw	0,0		;cks,off
 
 ; ------------------------------------------- trampoline (both banks)
 	org	0ff00h
-tramp:	ret		;[TBD M5: bnkcal core]
-	ds	127		;pad to FF80h
-	ds	128		;FF80h-FFFFh: bank copy staging buffer
+; ---- trampoline: identical code page in BOTH banks (copied to bank 1 at boot)
+; BNKCAL core. Entry from bank 0: HL=bank-1 entry, (SP)=return address.
+tcal:	xchg			;DE = target address
+	pop	h		;HL = caller return address
+	shld	tcaret		;save it (bank-0 cell, read after switching back)
+	lxi	h,0
+	dad	sp		;HL = caller SP + 2
+	shld	csp
+	lxi	sp,0ff7fh	;trampoline stack (same address in both banks)
+	out	0f2h		;toggle -> bank 1
+	lxi	b,tback	;return point for the banked routine
+	push	b
+	xchg			;HL = target
+	pchl			;call into bank 1
+tback:	out	0f2h		;toggle -> bank 0 (A = result, undisturbed)
+	lhld	csp
+	sphl			;caller stack back
+	lhld	tcaret
+	push	h		;push return address
+	ret			;back to caller, bank 0
+
+; BNKCPY core: HL=src(bank 1), DE=dst(bank 0), BC=count. Runs alternately
+; in both banks (identical code), so only registers carry state.
+tcpyp:	mov	a,b
+	ora	c
+	rz			;done: A=0, Z set
+	out	0f2h		;-> bank 1
+	mov	a,m		;byte from bank 1
+	out	0f2h		;-> bank 0
+	stax	d		;store to bank 0
+	inx	h
+	inx	d
+	dcx	b
+	jmp	tcpyp
+
+; BNKCPYR core: HL=src(bank 0), DE=dst(bank 1), BC=count.
+tcpyr:	mov	a,b
+	ora	c
+	rz
+	mov	a,m		;byte from bank 0
+	out	0f2h		;-> bank 1
+	stax	d
+	out	0f2h		;-> bank 0
+	inx	h
+	inx	d
+	dcx	b
+	jmp	tcpyr
+
+tcaret:	ds	2		;saved bnkcal return address (bank-0 copy)
+csp:	ds	2		;saved bnkcal caller SP (bank-0 copy)
+	org	0ff80h
+	ds	128		;FF80h-FFFFh: staging buffer [reserved]
 
 	end

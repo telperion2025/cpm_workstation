@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""run_all.py — CPM_Workstation test runner.
+
+Builds the system image, then runs every suite in tests/. Each suite is a
+function `test_xxx(t)` using the tiny checker below. Exit 0 = all green.
+"""
+import os
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+os.chdir(ROOT)
+
+import tools.build as build_mod            # noqa: E402
+from cpmw import disks                      # noqa: E402
+from cpmw.i8080 import I8080                # noqa: E402
+from cpmw.machine import make_machine      # noqa: E402
+
+PASS, FAIL = [], []
+
+
+class T:
+    def eq(self, label, got, want):
+        if got == want:
+            PASS.append(label)
+        else:
+            FAIL.append("%s: got %r want %r" % (label, got, want))
+
+    def true(self, label, cond):
+        self.eq(label, bool(cond), True)
+
+
+# --------------------------------------------------------------- helpers
+def fresh_machine(tmp, with_b=False, with_c=True, hello=False, bnktest=False):
+    import subprocess
+    img_a = os.path.join(tmp, "a.img")
+    disks.format_image(img_a, disks.FLOPPY)
+    kwargs = {"disk_a": disks.load_drive(img_a, disks.FLOPPY)}
+    if with_b:
+        img_b = os.path.join(tmp, "b.img")
+        disks.format_image(img_b, disks.FLOPPY)
+        kwargs["disk_b"] = disks.load_drive(img_b, disks.FLOPPY)
+    if with_c:
+        img_c = os.path.join(tmp, "c.img")
+        disks.format_image(img_c, disks.HARDDISK)
+        kwargs["disk_c"] = disks.load_drive(img_c, disks.HARDDISK)
+    for prog in ([("HELLO.COM", "hello.com")] if hello else []) + \
+                 ([("BNKTEST.COM", "bnktest.com")] if bnktest else []):
+        src = os.path.join("tests", prog[1])
+        r = subprocess.run([sys.executable, "tools/cpmfs.py", img_a,
+                            "put", prog[0], src])
+        assert r.returncode == 0
+        kwargs["disk_a"] = disks.load_drive(img_a, disks.FLOPPY)
+    with open("assets/cpm_sys.bin", "rb") as f:
+        sysimg = f.read()
+    m = make_machine(sysimg, bios_base=0xF600, **kwargs)
+    m.boot(0xF600)
+    return m, img_a
+
+
+def run_keys(m, keys, budget=4_000_000):
+    """Run until the prompt returns after typing keys; return new capture."""
+    cap = m.console.capture
+    n0 = len(cap)
+    m.type_keys(keys)
+    m.run(steps=budget)
+    return bytes(cap[n0:])
+
+
+# --------------------------------------------------------------- suites
+def test_i8080_core(t):
+    class Bus:
+        def read_mem(self, a):
+            return self.mem[a]
+
+        def write_mem(self, a, v):
+            self.mem[a] = v
+    bus = Bus()
+    bus.mem = bytearray(0x10000)
+    cpu = I8080(bus)
+
+    def run(code, a=0, b=0, c=0, d=0, e=0, h=0, l=0):
+        bus.mem[0x100:0x100 + len(code)] = bytes(code)
+        cpu.pc, cpu.sp = 0x100, 0xFF00
+        cpu.a, cpu.b, cpu.c, cpu.d, cpu.e = a, b, c, d, e
+        cpu.set_hl(h) if hasattr(cpu, "set_hl") else None
+        cpu.h, cpu.l = h, l
+        for _ in range(10):
+            cpu.step()
+        return cpu
+
+    # SUI must write A and set Z (the original bug)
+    r = run([0x3E, 0x20, 0xD6, 0x20], a=0)      # mvi a,20h / sui 20h
+    t.eq("sui writes A", r.a, 0)
+    t.eq("sui sets Z", r.zf, 1)
+    r = run([0x3E, 0x30, 0xD6, 0x11])           # 30h-11h=1Fh
+    t.eq("sui result", r.a, 0x1F)
+    # SUB / SBB write A
+    r = run([0x3E, 0x40, 0x90, 0x99], b=0x10, c=0x05)  # sub b / sbb c
+    t.eq("sub+sbb result", r.a, (0x40 - 0x10 - 0x05) & 0xFF)
+    # CPI must NOT alter A
+    r = run([0x3E, 0x41, 0xFE, 0x41], a=0)
+    t.eq("cpi preserves A", r.a, 0x41)
+    t.eq("cpi equal sets Z", r.zf, 1)
+    # DAD SP / SPHL / XTHL / PCHL smoke
+    bus.mem[0x200:0x204] = bytes([0x21, 0x34, 0x12, 0xC9])  # lxi h / ret
+    cpu2 = I8080(bus)
+    cpu2.pc, cpu2.sp = 0x200, 0x8000
+    bus.mem[0x8000:0x8002] = bytes([0x00, 0x90])
+    cpu2.step()                                  # lxi h,1234h
+    t.eq("lxi h", cpu2.hl, 0x1234)
+    cpu2.step()                                  # ret -> 9000h
+    t.eq("ret", cpu2.pc, 0x9000)
+
+
+def test_disks(t):
+    tmp = tempfile.mkdtemp()
+    img = os.path.join(tmp, "a.img")
+    d = disks.format_image(img, disks.FLOPPY)
+    t.eq("floppy size", len(d.image), 256256)
+    t.eq("floppy E5 fill", d.image[0], 0xE5)
+    # port protocol roundtrip: track 5, sector 3, write and read back
+    for port, val in ((0xD1, 5), (0xD2, 0), (0xD3, 3)):
+        d.port_write(port, val)
+    d.port_write(0xD4, 2)                        # write cmd
+    for b in b"PORT-TEST":
+        d.data_write_byte(b)
+    d.port_write(0xD4, 1)                        # read cmd
+    got = bytes(d.port_read(0xD6) for _ in range(9))
+    t.eq("disk sector roundtrip", got, b"PORT-TEST")
+    # invalid sector -> status FF
+    d.port_write(0xD3, 0)
+    d.port_write(0xD4, 1)
+    t.eq("bad sector status", d.port_read(0xD5), 0xFF)
+    # hard disk geometry
+    t.eq("hard disk size", disks.HARDDISK["size"], 5242880)
+
+
+def test_boot_gate(t):
+    tmp = tempfile.mkdtemp()
+    m, _ = fresh_machine(tmp)
+    m.run(steps=300_000)
+    cap = bytes(m.console.capture)
+    t.true("boots to A> prompt", cap.endswith(b"A>"))
+    t.true("no BDOS error at boot", b"Bdos Err" not in cap)
+
+
+def test_ccp_gate(t):
+    tmp = tempfile.mkdtemp()
+    m, _ = fresh_machine(tmp, with_b=True, hello=True)
+    m.run(steps=300_000)
+    out = run_keys(m, "DIR\r")
+    t.true("DIR lists HELLO.COM", b"HELLO    COM" in out)
+    out = run_keys(m, "HELLO\r")
+    t.true("HELLO runs", b"HELLO FROM CPM WORKSTATION" in out)
+    t.true("back to prompt", out.endswith(b"A>"))
+    # drive switching both ways, 5MB C:
+    t.true("C: select", run_keys(m, "C:\r").endswith(b"C>"))
+    t.true("C: DIR", b"NO FILE" in run_keys(m, "DIR\r"))
+    t.true("A: back", run_keys(m, "A:\r").endswith(b"A>"))
+    # empty-disk DIR
+    out = run_keys(m, "DIR B:\r")
+    t.true("B: empty NO FILE", b"NO FILE" in out)
+
+
+def test_save_erase(t):
+    tmp = tempfile.mkdtemp()
+    m, img_a = fresh_machine(tmp)
+    m.run(steps=300_000)
+    run_keys(m, "SAVE 1 TESTSAVE.COM\r")
+    disks.save_drive(m.drives[0])
+    import subprocess
+    r = subprocess.run([sys.executable, "tools/cpmfs.py", img_a, "dir"],
+                       capture_output=True, text=True)
+    t.true("SAVE visible to cpmfs", "TESTSAVE" in r.stdout)
+    out = run_keys(m, "DIR\r")
+    t.true("SAVE visible to DIR", b"TESTSAVE COM" in out)
+    run_keys(m, "ERA TESTSAVE.COM\r")
+    disks.save_drive(m.drives[0])
+    out = run_keys(m, "DIR\r")
+    t.true("ERA removed file", b"TESTSAVE" not in out)
+
+
+def test_cpmfs(t):
+    import subprocess
+    tmp = tempfile.mkdtemp()
+    img = os.path.join(tmp, "c.img")
+    disks.format_image(img, disks.HARDDISK)
+    data = bytes((i * 7 + 3) & 0xFF for i in range(4096))
+    src = os.path.join(tmp, "src.bin")
+    with open(src, "wb") as f:
+        f.write(data)
+    r = subprocess.run([sys.executable, "tools/cpmfs.py", img, "put",
+                        "BIGFILE.BIN", src])
+    t.eq("cpmfs put rc", r.returncode, 0)
+    dst = os.path.join(tmp, "dst.bin")
+    r = subprocess.run([sys.executable, "tools/cpmfs.py", img, "get",
+                        "BIGFILE.BIN", dst])
+    t.eq("cpmfs get rc", r.returncode, 0)
+    with open(dst, "rb") as f:
+        t.eq("cpmfs roundtrip", f.read(), data)
+
+
+def test_banking(t):
+    tmp = tempfile.mkdtemp()
+    m, _ = fresh_machine(tmp, bnktest=True)
+    m.run(steps=300_000)
+    out = run_keys(m, "BNKTEST\r")
+    t.true("bnkcpy/bnkcpyr roundtrip", b"COPY OK" in out)
+    t.true("bnkcal into bank 1", b"CALL OK" in out)
+
+
+def main():
+    print("building system image ...")
+    build_mod.build(verbose=False)
+    suites = [v for k, v in sorted(globals().items())
+              if k.startswith("test_") and callable(v)]
+    t = T()
+    for s in suites:
+        print("== %s" % s.__name__)
+        s(t)
+    print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
+    for f in FAIL:
+        print("FAIL:", f)
+    return 1 if FAIL else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

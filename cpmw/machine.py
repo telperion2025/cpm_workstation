@@ -113,6 +113,8 @@ class Machine:
         elif port == BANKPORT:
             if val in (0, 1):
                 self.mem.set_bank(val)
+        elif port == 0xF2:                     # bank TOGGLE (any value)
+            self.mem.set_bank(1 - self.mem.bank)
         elif port == STOPPORT and val == 0:
             self.stopped = True
         elif 0xD0 <= port <= 0xD3 or port == 0xD4:

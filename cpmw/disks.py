@@ -114,14 +114,10 @@ def save_drive(drive):
 
 
 def format_image(path, geo):
-    """Create a blank CP/M disk image: directory area 0xE5-filled."""
+    """Create a blank CP/M disk image (whole disk E5-filled, as a real
+    FORMAT would leave it; BDOS reads E5 as 'directory entry free')."""
     d = DiskDrive(None, geo["spt"], geo["tracks"])
-    if geo is FLOPPY:
-        drm = 63
-    else:
-        drm = 1023
-    dir_bytes = (drm + 1) * 32
-    d.image[0:dir_bytes] = b"\xE5" * dir_bytes
+    d.image[0:len(d.image)] = b"\xE5" * len(d.image)
     with open(path, "wb") as f:
         f.write(d.image)
     return d
