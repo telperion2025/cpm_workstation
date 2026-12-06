@@ -1337,6 +1337,8 @@ FO3S:	; compile step into STEPBUF
 	call	VALIFLV
 	lhld	OUTP
 	shld	STEPD
+	lda	NREFS
+	sta	REFS1		; refs REFS0..REFS1-1 are step refs
 	lxi	h,OUTBUF
 	shld	OUTBASE
 	lhld	STEPDD
@@ -1381,7 +1383,7 @@ FO5:	lda	FORL1
 	call	DEFLAB
 	ret
 
-; patch step-buffer refs: pos += delta (HL) for refs REFS0..NREFS-1.
+; patch step-buffer refs: pos += delta (HL) for step refs REFS0..REFS1-1.
 ; Step refs were recorded with STEPBUF-relative pos; delta is the
 ; OUTBUF position the step code is copied to (FOCP).
 STEPRF:	shld	TMPW
@@ -1395,6 +1397,11 @@ SR1:	dcr	b
 	mov	a,b
 	cmp	e		; exit when b < REFS0
 	jc	SR9
+	lda	REFS1
+	mov	e,a
+	mov	a,b
+	cmp	e		; skip non-step refs (b >= REFS1)
+	jnc	SR1
 	push	b
 	mvi	d,0
 	mov	e,b
@@ -2674,6 +2681,7 @@ LNXT:	ds	1
 LSTKP:	ds	1
 RWI:	ds	1
 REFS0:	ds	1
+REFS1:	ds	1
 ARITY:	ds	1
 ARGC:	ds	1
 PCUR:	ds	1
