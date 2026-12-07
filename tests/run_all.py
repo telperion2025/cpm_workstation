@@ -343,6 +343,18 @@ def test_advent(t):
         FAIL.append("advent80: %s" % f)
 
 
+def test_tet(t):
+    """TET80.COM: CP/M-resident Tetris battery (bare-8080)."""
+    sys.path.insert(0, HERE)
+    import unittest
+    import tet_bare
+    suite = unittest.TestLoader().loadTestsFromModule(tet_bare)
+    result = unittest.TextTestRunner(verbosity=0).run(suite)
+    t.true("tet80 battery", result.wasSuccessful())
+    for f, _ in result.failures + result.errors:
+        FAIL.append("tet80: %s" % f)
+
+
 def test_forth(t):
     sys.path.insert(0, HERE)
     from forth_bare import ForthHarness, BATTERY

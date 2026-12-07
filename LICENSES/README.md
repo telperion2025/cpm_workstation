@@ -63,6 +63,20 @@ from a specific ADVENTURE version or descendant, that version's
 licence terms apply to the affected material and must be preserved
 with it.
 
+## TET80 and BSD tetris
+
+`tools/tetcp.asm` (the CP/M-resident Tetris game) is likewise an
+original, from-scratch implementation. The BSD games collection's
+tetris (BSD-licensed, C/ncurses) was used as a *semantic reference*
+only: the 10x20 board, the seven shapes and their rotation
+conventions, and the line-clear scoring idiom define the behaviour
+TET80 imitates; TET80's turn-based gravity is an original deviation
+forced by CP/M 2.2's lack of keypress timing. No tetris source code
+is included in or derived into this project (nor could C/ncurses run
+on an 8080 under CP/M 2.2). Should verbatim code from a BSD-licensed
+game ever be taken, its licence terms apply to those files and must
+be preserved with them.
+
 ## Everything else
 
 The emulator (`cpmw/`), assembler (`tools/asm80.py`), filesystem
