@@ -7,15 +7,15 @@ architecture conventions of the project's other resident tools
 2, 9 and 6), no file access while playing, ANSI/Tier-2 console
 escapes for the full-screen playfield, warm boot to `A>` on QUIT.
 
-This covers phases 0-4 of an Option A port (close Rogue 5.x
+This covers phases 0-4 + 3b + 5 + 6 of an Option A port (close Rogue 5.x
 clone, full tables) per the ROGUE project's core-spec: deterministic
 level generation, movement, gold, monsters, chase AI, melee combat,
 experience/levels, the death screen, items (weapons, armour,
 potions, scrolls, wands, rings, food, pack/inventory), hunger with
-fainting/famine, stairs descent with depth scaling, and the phase-5
+fainting/famine, stairs descent with depth scaling, the phase-5
 polish (hidden traps, hp regeneration, hunger warnings, an E:exp
-status readout) are in;
-the amulet of Yendor and a win condition come in later phases.
+status readout), and the phase-6 amulet of Yendor with the win
+condition are in.
 
 ## Licensing: Rogue as semantic reference only
 
@@ -77,6 +77,12 @@ L:1 E:0` (floor/depth, hp, strength, gold, level, experience).
 - **>** — descend when standing on the stairs `>` (DEPTH+1, the
   level regenerates from the continuing PRNG stream, "welcome to
   level N"; prints "you see no stairs here" otherwise)
+- **<** — ascend when standing on the stairs `>` (DEPTH-1, the
+  level regenerates, "welcome to level N"; from depth 1 with the
+  amulet of Yendor in the pack the game is WON: "you escaped with
+  the amulet of yendor", one key, warm boot; without it "there is
+  nothing up there", no turn; off the stairs "you see no stairs
+  here")
 - **Q** — quit back to `A>` ("Thanks for playing ROG80.")
 
 Movement into void or wall is blocked and consumes nothing (no
@@ -168,6 +174,25 @@ Wield/wear are deliberately "auto best" commands (no letter
 prompts) — a documented deviation from Rogue 5.x; interactive
 item selection is deferred to a later polish phase.
 
+## The amulet of Yendor and the win condition (phase 6)
+
+At depth 26 the level has no stairs: the cell that would be the
+stairs carries the amulet of Yendor instead (ITAB row 19, kind 8,
+glyph '"', name "amulet of yendor"; stored in the first free ITMT
+floor slot — ITMT is cleared in the GENMAP head so the slot is free;
+the same KTH/PIR draws as the stairs are consumed, so the PRNG
+stream is unchanged). The amulet never spawns as random loot
+(item spawn draws RAND(19), i.e. rows 0..18 only). It packs, lists
+and persists across levels like any other item.
+
+'<' on the stairs ascends: DEPTH-1, GENMAP from the continuing
+stream, "welcome to level N", no monster turn (mirroring '>').
+From depth 1, '<' with the amulet in the pack wins: "you escaped
+with the amulet of yendor", DFLG = 2, the frame renders and one
+key warm-boots (the DDEATH path); without the amulet it prints
+"there is nothing up there" (no turn). Off the stairs '<' prints
+"you see no stairs here".
+
 ## Descent and depth scaling (phase 4)
 
 '>' checks the terrain under the player: on the stairs (code 5)
@@ -178,7 +203,8 @@ across the descent; the floor item slots are reinitialised. No
 monster turn is consumed: the new level starts fresh. The status
 line's F: shows the depth, and the 26-entry monster table already
 scales spawns by depth (dmin..dmax), so deeper levels roll deeper
-monsters with no further changes.
+monsters with no further changes. '<' ascends the same way
+(DEPTH-1, phase 6), and '>' at depth 26 finds no stairs to use.
 
 ## Level generation (deterministic)
 
@@ -217,7 +243,7 @@ E=0FFh polls and the VI80 lone-ESC pushback idiom for arrows.
 ## Tests
 
 `python3 tests/rogue_bare.py` (also in run_all as test_rog): a
-bare-8080 battery of 41 cases that runs the real image on the
+bare-8080 battery of 47 cases that runs the real image on the
 project's 8080 core with a BDOS stub. It includes a byte-exact
 Python "twin" of the PRNG, map generator, movement, gold, all
 phase-2 monster mechanics (spawn table, chase/wander AI, melee,
@@ -241,4 +267,11 @@ trap-walk planner (darts: damage + discovered '^' + TRAPT cells
 vs twin; trap doors: fall a level, DEPTH cell), a poke-driven
 regeneration check (HP poked to 1, eight rests regen to 3),
 explicit hunger-warning checks (HUNG poked to 101/51) and a
-status-line E:exp check.
+status-line E:exp check, plus the phase-6 tests: DEPTH poked to
+25/26 at boot (the twin plans at that depth with LVL poked so the
+deep monsters cannot hit) proving the amulet level generates and
+packs byte-exactly with no stairs, a descend-to-26 script, an
+INVT-poked amulet proving '<' at depth 1 wins (DFLG = 2, win
+message, frame vs twin), a descend-then-ascend round trip to
+"welcome to level 1", and the two '<' refusals (off stairs, top
+without the amulet).

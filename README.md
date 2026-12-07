@@ -43,9 +43,10 @@ inventory, wield/wear/quaff/read/zap/put-on/eat and pickup, hunger
 with fainting and famine damage, stairs descent with depth scaling
 and a persisting pack/wielded/worn across levels, hidden traps
 (darts and trap doors, discovered traps show '^'), hp regeneration,
-hunger warnings and an E:exp status readout, turn-based play),
+hunger warnings and an E:exp status readout, the amulet of Yendor
+at depth 26 with '<' ascent and a win condition, turn-based play),
 is green on all
-41 battery cases
+47 battery cases
 (`python3 tests/rogue_bare.py`, also in run_all as test_rog).
 Milestone M7 (STAT, PIP, polish) open.
 
@@ -209,14 +210,15 @@ with a byte-exact Python twin, a planner that scripts a line clear,
 and a game-over soak; also in run_all as test_tet).
 
 ROG80.COM (`tools/rogcp.asm`) is a Rogue clone resident on CP/M 2.2
-(phases 0-4 + 3b + 5 of a Rogue 5.x-fidelity port): a 78x21 dungeon of up to
+(phases 0-4 + 3b + 5 + 6 of a Rogue 5.x-fidelity port): a 78x21 dungeon of up to
 nine rooms in a 3x3 slot grid with deterministic level generation
 (the core-spec PRNG, seed from the command tail: `A> ROG80 1234`,
 default 1), L-shaped corridors with doors, stairs, gold piles, and
 8-way movement (h j k l y u b n, ANSI arrows; `.` / SPACE / s rest,
 Q quits; 'i' inventory, 'w' wield, 'W' wear, 'q' quaff, 'r' read
 scroll, 'z' zap wand, 'p' put on ring, 'e' eat food; '>' on the
-stairs descends a level). Walking onto gold or an item picks it up:
+stairs descends a level, '<' ascends). Walking onto gold or an item
+picks it up:
 weapons ')', armour '[', potions '!', scrolls '?', wands '/',
 rings '=' and food '%' lie on the floor; descending
 keeps hp, stats, gold, pack, weapon and armour. Hunger ticks every
@@ -224,15 +226,18 @@ turn (eat to restore; warnings at hungry/weak, then fainting,
 famine damage and death). The player regenerates 1 hp every fourth
 turn up to maximum. Hidden traps spawn per level: stepping on a
 dart trap costs 1+RAND(6) hp, a trap door drops the player a level
-(discovered traps render '^'). Status line:
+(discovered traps render '^'). At depth 26 the stairs are replaced
+by the amulet of Yendor (glyph '"'); '<' on the stairs ascends a
+level, and ascending from depth 1 carrying the amulet WINS ("you
+escaped with the amulet of yendor", then a key warm-boots). Status line:
 F:depth H:hp/max S:str G:gold L:level E:exp. The original Rogue (AI
 Design, 1980s C/UNIX) is the semantic reference only, per the
 project's clean-room doctrine (see LICENSES/README.md); design and
 deviations: docs/11-rog80-cpm-spec.md.
-Battery: `python3 tests/rogue_bare.py` (41 cases, bare-8080 harness
+Battery: `python3 tests/rogue_bare.py` (47 cases, bare-8080 harness
 with a byte-exact Python twin of the PRNG, map generator, movement,
 gold, monsters, items, scrolls/wands/rings, hunger, traps,
-regeneration and descent;
+regeneration, descent, the amulet level and the win condition;
 also in run_all as test_rog).
 
 Battery: `python3 tests/pascalcpm_bare.py` (bare-8080 harness, 22
