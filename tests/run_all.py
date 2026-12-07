@@ -319,6 +319,18 @@ def test_nano(t):
         FAIL.append("nano80: %s" % f)
 
 
+def test_vi(t):
+    """VI80.COM: CP/M-resident vi-flavoured editor battery (bare-8080)."""
+    sys.path.insert(0, HERE)
+    import unittest
+    import vi_bare
+    suite = unittest.TestLoader().loadTestsFromModule(vi_bare)
+    result = unittest.TextTestRunner(verbosity=0).run(suite)
+    t.true("vi80 battery", result.wasSuccessful())
+    for f, _ in result.failures + result.errors:
+        FAIL.append("vi80: %s" % f)
+
+
 def test_forth(t):
     sys.path.insert(0, HERE)
     from forth_bare import ForthHarness, BATTERY

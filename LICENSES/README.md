@@ -34,6 +34,19 @@ layout, cut-buffer semantics and prompts define the behaviour NANO80
 imitates. No nano source code is included in or derived into this
 project (nor could it run on an 8080 under CP/M 2.2).
 
+## VI80 and vi
+
+`tools/vicp.asm` (the CP/M-resident modal editor) is an original,
+from-scratch implementation. The original vi (BSD-licensed, PDP-11 C)
+was used as a *semantic reference* only: its modal command/insert
+concept, motion commands, operators and ex-style colon prompts define
+the behaviour VI80 imitates. No vi source code is included in or
+derived into this project (nor could PDP-11 C run on an 8080 under
+CP/M 2.2). The same holds for the BSD vi line's descendants should
+any of their behaviour ever be adopted; should verbatim code from a
+BSD-licensed editor ever be taken, its 3-clause BSD licence terms
+apply to those files and must be preserved with them.
+
 ## Everything else
 
 The emulator (`cpmw/`), assembler (`tools/asm80.py`), filesystem

@@ -30,10 +30,10 @@ Milestone M7 (STAT, PIP, polish) open.
 
 ## Writing software for the workstation
 
-Seven routes: assembly with our own cross-assembler, C with cc80, C on the
+Eight routes: assembly with our own cross-assembler, C with cc80, C on the
 machine itself with CC80.COM, BASIC on the machine itself with BAS80.COM,
 Pascal on the machine itself with PAS80.COM, Forth with SYNTON 80, or edit
-text on the machine itself with NANO80:
+text on the machine itself with NANO80 or VI80:
 
 ```sh
 # Forth (SYNTON M3 port, see docs/04-synton80-spec.md)
@@ -59,6 +59,10 @@ python3 tools/cpmfs.py disks/a.img put PAS80.COM PAS80.COM
 # Editing on the machine itself (NANO80)
 python3 tools/asm80.py -o NANO80.COM --origin 0100h tools/nanocpm.asm
 python3 tools/cpmfs.py disks/a.img put NANO80.COM NANO80.COM
+
+# Or vi on the machine itself (VI80)
+python3 tools/asm80.py -o VI80.COM --origin 0100h tools/vicp.asm
+python3 tools/cpmfs.py disks/a.img put VI80.COM VI80.COM
 ```
 
 cc80 (`tools/cc80.py`) compiles a C subset (int/char/void, pointers, 1-D
@@ -119,6 +123,21 @@ deviations: docs/07-nano80-cpm-spec.md.
 Battery: `python3 tests/nanocpm_bare.py` (bare-8080 harness; decodes the
 editor's escape output through the real console and asserts on the
 rendered 80x25 screen).
+
+VI80.COM (`tools/vicp.asm`) is a vi-flavoured modal editor resident on
+CP/M 2.2: rows 1-23 are a text window with vi's `~` markers past the
+buffer end, row 24 is the `:`/`/` prompt and message line, row 25 the
+status line (name, [Modified], line/col, COMMAND/INSERT). Command mode:
+h j k l and the ANSI arrows, 0/$/^, w/W/b/B/e/E word motions, G, ^F/^B
+pages, ^D/^U half-pages, x/X, dd/dw/d$ via a pending-operator, D/C/S/s,
+r, J, u (single-level undo), p/P, /search with n/N, i/I/a/A/o/O into
+insert mode, ESC back (a lone ESC eats one char to test for a CSI
+sequence), :w/:q/:q!/:wq/:x, ZZ, ^G position. Save format is the CP/M
+convention (CRLF, ^Z-padded). Original vi is under the BSD licence but
+is PDP-11 C; VI80 is a clean-room 8080 implementation with vi as
+semantic reference only (see LICENSES/README.md); design and
+deviations: docs/08-vi80-cpm-spec.md.
+Battery: `python3 tests/vi_bare.py` (35 cases, bare-8080 harness).
 Battery: `python3 tests/pascalcpm_bare.py` (bare-8080 harness, 22
 programs, incl. a sieve of Eratosthenes).
 
@@ -144,18 +163,21 @@ them locally with the commands above.
 - tools/pascalrt.asm — PAS80 runtime blob source (stamped by pascalgen)
 - tools/pascalgen.py — stamps the runtime blob into pascalcpm.asm
 - tools/nanocpm.asm — NANO80.COM: CP/M-resident full-screen editor (via asm80)
+- tools/vicp.asm — VI80.COM: CP/M-resident vi-flavoured modal editor (via asm80)
 - tools/build.py — assemble CCP/BDOS/BIOS into the system image
 - tools/cpmfs.py — host-side CP/M filesystem (put/get/dir on images)
 - forth/synton80.asm — SYNTON 80 Forth interpreter source
 - tests/ — suites; python3 tests/run_all.py (incl. tests/cc80/*.c, forth_*)
 - docs/ — specs (02-spec.md, 03-cc80-spec.md, 04-synton80-spec.md,
-  05-cc80-cpm-spec.md, 06-pas80-cpm-spec.md, 07-nano80-cpm-spec.md)
+  05-cc80-cpm-spec.md, 06-pas80-cpm-spec.md, 07-nano80-cpm-spec.md,
+  08-vi80-cpm-spec.md)
 - assets/ — DRI sources (Lineo licence), our BIOS, built system image
 
 ## Licence
 Own code: MIT (LICENSE). cc80 uses GCC as semantic reference only;
 anything ever taken verbatim from GCC would be GPL-3.0-or-later
-(LICENSES/). SYNTON 80 is a clean-room port of Andrew's own SYNTON M3
+(LICENSES/); NANO80 uses nano and VI80 uses vi as semantic reference
+only (LICENSES/README.md). SYNTON 80 is a clean-room port of Andrew's own SYNTON M3
 kernel (telperion2025/jupiter_ace, MIT). CP/M 2.2 source/binaries:
 special license by Lineo, Inc. (see assets/LICENSE.cpm22.txt), mirrored
 from brouhaha/cpm22.
