@@ -7,10 +7,11 @@ architecture conventions of the project's other resident tools
 2, 9 and 6), no file access while playing, ANSI/Tier-2 console
 escapes for the full-screen playfield, warm boot to `A>` on QUIT.
 
-This is phase 0/1 of an Option A port (close Rogue 5.x clone, full
-tables) per the ROGUE project's core-spec: deterministic level
-generation, movement and gold are in; monsters, items, stairs
-descent and the amulet come in later phases.
+This covers phases 0/1/2 of an Option A port (close Rogue 5.x
+clone, full tables) per the ROGUE project's core-spec: deterministic
+level generation, movement, gold, monsters, chase AI, melee combat,
+experience/levels and the death screen are in; items, stairs descent
+and the amulet come in later phases.
 
 ## Licensing: Rogue as semantic reference only
 
@@ -49,6 +50,33 @@ L:1` (floor/depth, hp, strength, gold, level).
 
 Movement into void or wall is blocked and consumes nothing (no
 turn). Walking onto a gold pile picks it up: "you found N gold".
+Moving into a monster attacks it instead of moving (a turn).
+
+## Monsters (phase 2)
+
+Up to six monsters occupy a level. Spawn (after gold): n = 2+RAND(3)
+monsters; each picks a type from the 26-entry monster table
+(a..z: aquator..zombie, rows [dmin,dmax,hp,arm,hit,dmg,exp,special])
+by counting depth-eligible entries and taking entry RAND(count);
+the cell is a random interior room cell (room RAND(RNUM)),
+redrawn while it lands on the player. All monsters are awake.
+
+Each turn every living monster acts in slot order: if adjacent
+(raw |dx|<=1 and |dy|<=1) it attacks: hit if 1+RAND(20)+hit >=
+10+LVL, damage 1+RAND(dmg); special 1 (leprechaun, nymph) steals
+all gold and vanishes without damage; special 2 (rattlesnake)
+also drains STRC by 1 (minimum 1, "you feel weaker now"); HP at 0
+sets the death flag ("you died", one more key, warm boot).
+Otherwise it moves: greedy sign chase trying (dx,dy), (dx,0),
+(0,dy) onto free cells (passable, unoccupied, not the player);
+special 3 monsters (bat) wander with COIN: on coin 1 they chase,
+on coin 0 they step in direction RAND(8) from an 8-entry table.
+
+The player bumps to attack: hit if 1+RAND(20)+LVL >= the
+monster's armour, damage 1+RAND(STRC/2); a kill adds the
+monster's exp, and EXPL >= LVL*10 levels up (LVL+1, MAXHP+2,
+HP=MAXHP, "you feel stronger now"). Rest ('.' SPACE s) passes a
+turn and lets every monster act.
 
 ## Level generation (deterministic)
 
@@ -82,10 +110,14 @@ E=0FFh polls and the VI80 lone-ESC pushback idiom for arrows.
 ## Tests
 
 `python3 tests/rogue_bare.py` (also in run_all as test_rog): a
-bare-8080 battery of 17 cases that runs the real image on the
+bare-8080 battery of 20 cases that runs the real image on the
 project's 8080 core with a BDOS stub. It includes a byte-exact
-Python "twin" of the PRNG, map generator, movement and gold
-mechanics, compared frame-by-frame against the rendered output
-(seeds 1-7), plus determinism, seed-from-tail, seed-cell vs twin,
-movement/arrow/uppercase tests, a greedy gold-walk planner
-(seeds 1-12), rest keys, no-stairs message and warm-boot checks.
+Python "twin" of the PRNG, map generator, movement, gold and all
+phase-2 monster mechanics (spawn table, chase/wander AI, melee,
+steal/drain specials, experience and levels, death), compared
+frame-by-frame against the rendered output (seeds 1-7), plus
+determinism, seed-from-tail, seed-cell vs twin, movement/arrow/
+uppercase tests, monster-cell vs twin spawn checks, a greedy
+gold-walk planner (seeds 1-12), a BFS monster-hunt combat script,
+a fastest-death search across 400 seeds, rest keys, no-stairs
+message and warm-boot checks.

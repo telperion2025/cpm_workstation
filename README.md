@@ -36,7 +36,9 @@ is green on all 34 battery cases (`python3 tests/tet_bare.py`, also
 in run_all as test_tet).
 ROG80.COM, a Rogue clone resident on CP/M (clean-room 8080, Rogue 5.x
 fidelity, deterministic LCG level generation, 78x21 dungeons, gold,
-turn-based play), is green on all 17 battery cases
+26-monster ladder with depth-scaled spawns, awake chase AI, melee
+combat, experience and levels, steal/drain/randwalk specials, death
+screen, turn-based play), is green on all 20 battery cases
 (`python3 tests/rogue_bare.py`, also in run_all as test_rog).
 Milestone M7 (STAT, PIP, polish) open.
 
