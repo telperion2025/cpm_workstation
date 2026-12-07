@@ -96,6 +96,14 @@ MCNT:	ds	1			; eligible-count / pick scratch
 DFLG:	ds	1			; death flag
 MONST:	ds	24			; 6 monsters x (type,hp,x,y); hp=0 = dead
 MTPTR:	ds	2			; saved MTAB row pointer
+WPN:	ds	1			; wielded weapon type (255 = bare hands)
+ARMR:	ds	1			; worn armour type (255 = none)
+ICNT:	ds	1			; item spawn count
+ISLT:	ds	1			; item floor-slot scratch
+BITEM:	ds	1			; best-item scratch (wield/wear/quaff)
+BSTAT:	ds	1			; best-stat scratch
+ITMT:	ds	18			; 6 floor items x (type,x,y); x=255 = absent
+INVT:	ds	8			; pack: 8 item types, 255 = empty
 ROOMT:	ds	45			; 9 rooms x (x,y,w,h,present)
 DSTE:	ds	2			; saved print dest (PR16B)
 REMC:	ds	1
@@ -204,6 +212,14 @@ DISPATCH:
 	jz	DREST
 	cpi	'>'			; descend: Phase 4
 	jz	DNOSTAIRS
+	cpi	'i'
+	jz	DINV
+	cpi	'w'
+	jz	DWIELD
+	cpi	'W'
+	jz	DWEAR
+	cpi	'q'
+	jz	DQUAFF
 	cpi	'h'
 	jz	DH
 	cpi	'H'
@@ -319,6 +335,7 @@ DMOVE:
 	lda	Y1
 	sta	PY
 	call	TAKEGOLD
+	call	TAKEITM
 	call	MTURN
 	ret
 
@@ -380,8 +397,7 @@ GMPRES:
 	sta	T1			; T1 = w
 	; h = 3+RAND(4)
 	lxi	b,4
-	call	RANDN
-	adi	3
+	call	RANDN	adi	3
 	sta	T2			; T2 = h
 	; col = s mod 3 (repeated subtraction), band = s div 3
 	lda	SCR3
@@ -740,8 +756,87 @@ GMMOK:	pop	h		; entry ptr
 	lda	Y1
 	mov	m,a		; y
 	jmp	GMMP		; next monster
-GMMX:	ret
-	ret
+GMMX:
+; Phase 3 init: mark all floor item slots, pack slots, weapon/armour empty
+	lxi	h,ITMT
+	mvi	b,6
+ITIN1:	mvi	m,0
+	inx	h
+	mvi	m,255
+	inx	h
+	mvi	m,0
+	inx	h
+	dcr	b
+	jnz	ITIN1
+	lxi	h,INVT
+	mvi	b,8
+ITIN2:	mvi	m,255
+	inx	h
+	dcr	b
+	jnz	ITIN2
+	mvi	a,255
+	sta	WPN
+	sta	ARMR
+; items: n = 1+RAND(3), type = RAND(12), cell like gold (Phase 3)
+	lxi	b,3
+	call	RANDN
+	inr	a
+	sta	ICNT
+	xra	a
+	sta	SCR4
+GMIP:	lda	SCR4
+	inr	a
+	sta	SCR4
+	mov	b,a
+	lda	ICNT
+	cmp	b			; A=ICNT, B=counter
+	jc	GMIX			; counter > n: done
+	lxi	b,12
+	call	RANDN
+	sta	MSEL			; item type
+	xra	a
+	sta	ISLT
+GMIS:	lda	ISLT	cpi	6
+	jnc	GMISK			; no free floor slot: skip item
+	lda	ISLT
+	call	ITPTR
+	inx	h
+	mov	a,m			; x
+	cpi	255
+	jz	GMISC			; free slot: draw a cell
+	lda	ISLT
+	inr	a
+	sta	ISLT
+	jmp	GMIS
+GMISC:	lda	RNUM
+	mov	c,a
+	mvi	b,0
+	call	RANDN
+	sta	KTH
+	call	KROOM
+	call	PIR			; X1,Y1
+	lda	X1
+	mov	b,a
+	lda	PX
+	cmp	b
+	jnz	GMIOK
+	lda	Y1
+	mov	b,a
+	lda	PY
+	cmp	b
+	jz	GMISC			; on the player: redraw
+GMIOK:	lda	ISLT
+	call	ITPTR
+	lda	MSEL
+	mov	m,a			; type
+	inx	h
+	lda	X1
+	mov	m,a
+	inx	h
+	lda	Y1
+	mov	m,a
+GMISK:	jmp	GMIP
+GMIX:	ret
 
 ; ---------------------------------------------------------------------------
 ; CARVER: carve the room whose slot is in SCR3 (ring = wall, inside = floor).
@@ -1100,8 +1195,7 @@ PIR:
 
 ; ===========================================================================
 ; PRNG (core-spec 6, NORMATIVE): seed = seed*25173+13849 mod 65536
-; ===========================================================================
-NEXTR:	lhld	SEED
+; ===========================================================================NEXTR:	lhld	SEED
 	xchg			; DE = seed
 	lxi	b,25173
 	call	MUL16			; HL = seed*25173
@@ -1500,8 +1594,7 @@ GLM1:	lda	MNUM
 	inx	h
 	mov	a,m		; y
 	mov	b,a
-	lda	Y1
-	cmp	b
+	lda	Y1	cmp	b
 	jnz	GLM2
 	lda	SCR4
 	call	MPTR
@@ -1514,6 +1607,44 @@ GLM2:	lda	SCR4
 	sta	SCR4
 	jmp	GLM1
 GLMB:	pop	b
+; item layer: B = X1 must survive (only cmp b below)
+GLI:	xra	a
+	sta	SCR4
+GLI1:	lda	SCR4
+	cpi	6
+	jnc	GL1		; no item here: gold scan
+	lda	SCR4
+	call	ITPTR
+	inx	h
+	mov	a,m		; x
+	cpi	255
+	jz	GLI2
+	cmp	b		; vs X1
+	jnz	GLI2
+	inx	h
+	mov	a,m		; y
+	mov	c,a
+	lda	Y1
+	cmp	c
+	jnz	GLI2
+	lda	SCR4
+	call	ITPTR
+	mov	a,m		; type
+	call	ITABIX
+	mov	a,m		; kind
+	cpi	2
+	jz	GLI3
+	jc	GLI5		; kind 1: weapon
+	mvi	a,'!'		; kind 3: potion
+	jmp	GLX
+GLI3:	mvi	a,'['
+	jmp	GLX
+GLI5:	mvi	a,')'
+	jmp	GLX
+GLI2:	lda	SCR4
+	inr	a
+	sta	SCR4
+	jmp	GLI1
 GL1:	lxi	h,GOLDT
 	mvi	c,0
 GL2:	mov	a,m
@@ -1862,8 +1993,7 @@ MTMOV:
 	lda	MDX
 	mov	b,a
 	lda	T1
-	add	b
-	sta	X1			; X1 = mx + dx
+	add	b	sta	X1			; X1 = mx + dx
 	lda	MDY
 	mov	b,a
 	lda	T2
@@ -1947,9 +2077,21 @@ MTATT:
 	sta	T1			; T1 = 1+RAND(20)+hit
 	lda	LVL
 	adi	10
+	sta	MDX		; MDX free in MTATT: threshold base
+	lda	ARMR
+	cpi	255
+	jz	MTA0
+	call	ITABIX
+	inx	h
+	mov	a,m		; ac
+	mov	b,a
+	lda	MDX
+	add	b
+	sta	MDX
+MTA0:	lda	MDX
 	mov	b,a
 	lda	T1
-	cmp	b			; attack >= 10+LVL ?
+	cmp	b			; attack >= 10+LVL+AC ?
 	jc	MTMISS
 ; hit: damage = 1+RAND(dmg)
 	lhld	MTPTR
@@ -2043,11 +2185,23 @@ PATTACK:
 	call	RANDN
 	inr	a
 	sta	T1			; T1 = 1+RAND(20)
+	lda	WPN
+	cpi	255
+	jz	PAW0
+	call	ITABIX
+	inx	h
+	mov	a,m		; weapon hit bonus
+	jmp	PAW1
+PAW0:	xra	a
+PAW1:	sta	MDX		; MDX free in PATTACK
 	lda	LVL
+	mov	b,a
+	lda	MDX
+	add	b
 	mov	b,a
 	lda	T1
 	add	b
-	sta	T1			; T1 = 1+RAND(20)+LVL
+	sta	T1			; T1 = 1+RAND(20)+LVL+whit
 	lda	MIDX
 	call	MPTR
 	mov	a,m			; type
@@ -2061,10 +2215,23 @@ PATTACK:
 	lda	T1
 	cmp	b
 	jc	PMISS
-; hit: damage = 1+RAND(STRC/2)
+; hit: damage = 1+RAND(STRC/2 + weapon dmg bonus)
+	lda	WPN
+	cpi	255
+	jz	PAD0
+	call	ITABIX
+	inx	h
+	inx	h
+	mov	a,m		; weapon dmg bonus
+	jmp	PAD1
+PAD0:	xra	a
+PAD1:	sta	MDX
 	lda	STRC
 	ana	a
 	rar
+	mov	b,a
+	lda	MDX
+	add	b		; A = STRC/2 + wdmg
 	mov	c,a
 	mvi	b,0
 	call	RANDN
@@ -2150,6 +2317,376 @@ PNOLEV:
 	ret
 
 ; ===========================================================================
+; Phase 3: items
+; ===========================================================================
+
+; ITPTR: HL = &ITMT[3*A]  (A = floor slot 0..5)
+ITPTR:
+	mov	e,a
+	mvi	d,0
+	lxi	h,0
+	dad	d
+	dad	d
+	dad	d
+	lxi	d,ITMT
+	dad	d
+	ret
+
+; ITABIX: HL = &ITAB[4*A]  (A = item type 0..11)
+ITABIX:
+	mov	e,a
+	mvi	d,0
+	lxi	h,0
+	dad	d
+	dad	h
+	dad	h
+	lxi	d,ITAB
+	dad	d
+	ret
+
+; APPINAME: append the name of item type A to MSG
+APPINAME:
+	mov	e,a
+	mvi	d,0
+	lxi	h,ITN
+	dad	d
+	dad	d
+	mov	e,m
+	inx	h
+	mov	d,m
+	jmp	APPSTR
+
+; TAKEITM: pick up the floor item at (PX,PY), if any
+TAKEITM:
+	xra	a
+	sta	SCR4
+TI1:	lda	SCR4
+	cpi	6
+	jnc	TIX
+	lda	SCR4
+	call	ITPTR
+	mov	c,m		; type
+	inx	h
+	mov	a,m		; x
+	cpi	255
+	jz	TI2
+	mov	b,a
+	lda	PX
+	cmp	b
+	jnz	TI2
+	inx	h
+	mov	a,m		; y
+	mov	b,a
+	lda	PY
+	cmp	b
+	jnz	TI2
+; item here: find a free pack slot
+	xra	a
+	sta	SCR3
+TI3:	lda	SCR3
+	cpi	8
+	jnc	TIFULL
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	cpi	255	jz	TIADD
+	lda	SCR3
+	inr	a
+	sta	SCR3
+	jmp	TI3
+TIADD:	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	m,c		; pack gets the type
+	lda	SCR4
+	call	ITPTR
+	inx	h
+	mvi	m,255		; remove from the floor
+	lxi	d,M_FOUNDA
+	call	SETMSG
+	mov	a,c
+	call	APPINAME
+	jmp	TIX
+TIFULL:
+	lxi	d,M_PACKFULL
+	call	SETMSG
+	jmp	TIX
+TI2:	lda	SCR4
+	inr	a
+	sta	SCR4
+	jmp	TI1
+TIX:	ret
+
+; DWIELD: 'w' - wield the best weapon in the pack
+DWIELD:
+	mvi	a,255
+	sta	BITEM
+	xra	a
+	sta	BSTAT
+	xra	a
+	sta	SCR3
+DW1:	lda	SCR3
+	cpi	8
+	jnc	DW2
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	cpi	255
+	jz	DW3
+	call	ITABIX
+	mov	a,m		; kind
+	cpi	1
+	jnz	DW3
+	inx	h
+	inx	h
+	mov	a,m		; dmg bonus
+	mov	b,a
+	lda	BSTAT
+	cmp	b		; carry iff BSTAT < bonus
+	jnc	DW3
+	mov	a,b
+	sta	BSTAT
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	sta	BITEM
+DW3:	lda	SCR3
+	inr	a
+	sta	SCR3
+	jmp	DW1
+DW2:	lda	BITEM
+	cpi	255
+	jnz	DW4
+	lxi	d,M_NOWEAPON
+	call	SETMSG
+	ret			; no weapon: no turn
+DW4:	lda	BITEM
+	sta	WPN
+	lxi	d,M_WIELD
+	call	SETMSG
+	lda	BITEM
+	call	APPINAME
+	call	MTURN
+	ret
+
+; DWEAR: 'W' - wear the best armour in the pack
+DWEAR:
+	mvi	a,255
+	sta	BITEM
+	xra	a
+	sta	BSTAT
+	xra	a
+	sta	SCR3
+DW5:	lda	SCR3
+	cpi	8
+	jnc	DW6
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	cpi	255
+	jz	DW7
+	call	ITABIX
+	mov	a,m		; kind
+	cpi	2
+	jnz	DW7
+	inx	h
+	mov	a,m		; ac
+	mov	b,a
+	lda	BSTAT
+	cmp	b
+	jnc	DW7
+	mov	a,b
+	sta	BSTAT
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	sta	BITEM
+DW7:	lda	SCR3
+	inr	a
+	sta	SCR3
+	jmp	DW5
+DW6:	lda	BITEM
+	cpi	255
+	jnz	DW8
+	lxi	d,M_NOARMOUR
+	call	SETMSG
+	ret			; no armour: no turn
+DW8:	lda	BITEM
+	sta	ARMR
+	lxi	d,M_WEAR
+	call	SETMSG
+	lda	BITEM
+	call	APPINAME
+	call	MTURN
+	ret
+
+; DQUAFF: 'q' - quaff the first potion in the pack
+DQUAFF:
+	xra	a
+	sta	SCR3
+DQ1:	lda	SCR3
+	cpi	8
+	jnc	DQNP
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	cpi	255
+	jz	DQ2
+	call	ITABIX
+	mov	a,m		; kind
+	cpi	3
+	jz	DQ3
+DQ2:	lda	SCR3
+	inr	a
+	sta	SCR3
+	jmp	DQ1
+DQ3:	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m		; type
+	sta	BITEM
+	call	ITABIX
+	inx	h
+	mov	a,m		; potion code
+	sta	BSTAT
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mvi	m,255		; remove from the pack
+	lda	BSTAT
+	cpi	2
+	jz	DQXH
+	cpi	3
+	jz	DQST
+; code 1: heal 1+RAND(8), clamp to MAXHP
+	lxi	b,8
+	call	RANDN
+	inr	a
+	sta	MDX
+	lda	HP
+	mov	b,a
+	lda	MDX
+	add	b
+	mov	b,a		; B = HP + heal
+	lda	MAXHP
+	cmp	b		; carry iff MAXHP < HP+heal
+	jc	DQH1
+	mov	a,b
+	sta	HP
+	jmp	DQH2
+DQH1:	lda	MAXHP
+	sta	HP
+DQH2:	lxi	d,M_HEAL
+	call	SETMSG
+	jmp	DQ9
+DQXH:	; code 2: extra heal 1+RAND(16), MAXHP+1, clamp
+	lxi	b,16
+	call	RANDN
+	inr	a
+	sta	MDX
+	lda	MAXHP
+	adi	1
+	sta	MAXHP
+	lda	HP
+	mov	b,a
+	lda	MDX
+	add	b
+	mov	b,a
+	lda	MAXHP
+	cmp	b
+	jc	DQX1
+	mov	a,b
+	sta	HP
+	jmp	DQX2
+DQX1:	lda	MAXHP
+	sta	HP
+DQX2:	lxi	d,M_XHEAL
+	call	SETMSG
+	jmp	DQ9
+DQST:	lda	STRC
+	adi	1
+	sta	STRC
+	lxi	d,M_STRONGP
+	call	SETMSG
+DQ9:	call	MTURN
+	ret
+DQNP:	lxi	d,M_NOPOTION
+	call	SETMSG
+	ret
+
+; DINV: 'i' - show the pack; any key dismisses (no turn)
+DINV:
+	lxi	h,M_CLR
+	call	PRS
+	lxi	h,M_INVHDR
+	call	PRS
+	xra	a
+	sta	SCR3
+IV1:	lda	SCR3
+	cpi	8
+	jnc	IV9
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	cpi	255
+	jz	IV2
+	push	psw		; save the type
+	lda	SCR3
+	adi	'a'
+	lxi	h,MSG
+	mov	m,a		; slot letter
+	inx	h
+	mvi	m,')'
+	inx	h
+	mvi	m,' '
+	inx	h
+	mvi	m,'$'
+	pop	psw
+	call	APPINAME
+	lxi	h,MSG
+	call	PRS
+	mvi	c,2
+	mvi	e,CR
+	call	5
+	mvi	e,LF
+	call	5
+IV2:	lda	SCR3
+	inr	a
+	sta	SCR3
+	jmp	IV1
+IV9:	call	GETK
+	ora	a
+	jz	IV9
+	ret
+
+; ===========================================================================
 ; Strings and tables
 ; ===========================================================================
 PRS:	xchg
@@ -2198,6 +2735,46 @@ M_STRONGER:	db	"you feel stronger now",0
 M_WEAKER:		db	"you feel weaker now",0
 M_STOLE:		db	" stole your gold",0
 M_YOUDIED:	db	"you died",0
+M_FOUNDA:	db	"you found a ",0
+M_PACKFULL:	db	"your pack is full",0
+M_NOWEAPON:	db	"you have no weapon",0
+M_NOARMOUR:	db	"you have no armour",0
+M_NOPOTION:	db	"you have no potion",0
+M_WIELD:	db	"you are wielding the ",0
+M_WEAR:	db	"you are wearing the ",0
+M_HEAL:		db	"you feel better now",0
+M_XHEAL:	db	"you feel much better now",0
+M_STRONGP:	db	"you feel strong",0
+M_INVHDR:	db	"inventory:",CR,LF,"$"
+
+; Item table: [kind,a,b,0] x 12; kind 1 weapon (a hit, b dmg bonus),
+; 2 armour (a ac), 3 potion (a code: 1 heal, 2 extra heal, 3 strength)
+ITAB:	db	1,0,1,0		; mace
+	db	1,1,3,0		; long sword
+	db	1,2,5,0		; two-handed sword
+	db	2,2,0,0		; leather armour
+	db	2,3,0,0		; ring mail
+	db	2,4,0,0		; scale mail
+	db	2,5,0,0		; chain mail
+	db	2,6,0,0		; banded mail
+	db	2,7,0,0		; plate mail
+	db	3,1,0,0		; potion of healing
+	db	3,2,0,0		; potion of extra healing
+	db	3,3,0,0		; potion of strength
+ITN:	dw	I_MAC,I_LSW,I_2SW,I_LEA,I_RIN,I_SCA,I_CHA,I_BAN,I_PLA
+	dw	I_PHE,I_PXH,I_PST
+I_MAC:	db	"mace",0
+I_LSW:	db	"long sword",0
+I_2SW:	db	"two-handed sword",0
+I_LEA:	db	"leather armour",0
+I_RIN:	db	"ring mail",0
+I_SCA:	db	"scale mail",0
+I_CHA:	db	"chain mail",0
+I_BAN:	db	"banded mail",0
+I_PLA:	db	"plate mail",0
+I_PHE:	db	"potion of healing",0
+I_PXH:	db	"potion of extra healing",0
+I_PST:	db	"potion of strength",0
 
 ; Monster table: [dmin,dmax,hp,arm,hit,dmg,exp,special] x 26, types a..z
 MTAB:	db	4,7,8,13,1,3,4,0		; a aquator
@@ -2214,8 +2791,7 @@ MTAB:	db	4,7,8,13,1,3,4,0		; a aquator
 	db	3,8,3,12,0,1,3,1		; l leprechaun (steal)
 	db	4,9,6,13,1,3,4,0		; m mimic
 	db	5,10,5,12,1,3,5,1		; n nymph (steal)
-	db	1,4,5,9,1,4,2,0		; o orc
-	db	10,16,12,14,2,6,8,0	; p phantom
+	db	1,4,5,9,1,4,2,0		; o orc	db	10,16,12,14,2,6,8,0	; p phantom
 	db	8,14,10,14,2,6,8,0		; q quasit
 	db	6,12,8,13,2,5,5,2		; r rattlesnake (drain)
 	db	1,6,3,10,0,3,1,0		; s snake
@@ -2310,4 +2886,3 @@ GKPOLL:
 	call	5
 	ora	a
 	jz	GKPOLL
-	ret
