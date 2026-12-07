@@ -133,6 +133,8 @@ class Twin:
         self.turn = 0                       # turn counter (Phase 5 regen)
         self.traps = []                     # [[x,y,type,found], ...]
         self.inv = False                    # inventory screen showing
+        self.pending = None                 # Phase 7: command awaiting a pack letter
+        self.scored = False                 # Phase 7: score line appended once
         self.items = [None] * 6              # floor slots [type,x,y]
         self.msg = "Welcome to the Dungeons of Doom!"
         self.genmap()
@@ -430,6 +432,15 @@ class Twin:
     }
 
     def apply(self, key):
+        """One keystroke (wrapper: appends the score line at death).
+        Returns True if the game consumed a turn."""
+        r = self._apply(key)
+        if self.dead and not self.scored:
+            self.msg = (self.msg or "") + " score: %d" % self.gold
+            self.scored = True
+        return r
+
+    def _apply(self, key):
         """One keystroke. Returns True if the game consumed a turn."""
         if self.dead:
             return True
@@ -495,141 +506,77 @@ class Twin:
             if line is not None:
                 self.msg = line
             return False
-        if key == "w":                      # wield best weapon
-            best, bs = -1, 0
-            for t in self.pack:
-                if t is None:
-                    continue
-                if ITAB[t][0] == 1 and ITAB[t][2] > bs:
-                    bs, best = ITAB[t][2], t
-            if best == -1:
+        if self.pending:                # Phase 7: selection key
+            cmd = self.pending
+            if key == "\x1b":           # ESC cancels (DNEVER)
+                self.pending = None
+                self.msg = "never mind"
+                return False
+            if len(key) == 1 and "a" <= key <= "h":
+                j = ord(key) - ord("a")
+                t = self.pack[j]
+                want = {"w": 1, "W": 2, "q": 3, "r": 4, "z": 5,
+                        "p": 6, "e": 7, "d": None}[cmd]
+                if t is not None and (want is None
+                                      or ITAB[t][0] == want):
+                    self.pending = None
+                    return self._execute(cmd, j)
+            return False                # ignored: still pending
+        if key == "w":                  # wield (letter selection)
+            if not any(t is not None and ITAB[t][0] == 1
+                       for t in self.pack):
                 self.msg = "you have no weapon"
                 return False
-            self.wpn = best
-            self.msg = "you are wielding the %s" % INAMES[best]
-            self.mturn()
-            return True
-        if key == "W":                      # wear best armour
-            best, bs = -1, 0
-            for t in self.pack:
-                if t is None:
-                    continue
-                if ITAB[t][0] == 2 and ITAB[t][1] > bs:
-                    bs, best = ITAB[t][1], t
-            if best == -1:
+            self.pending = "w"
+            return False
+        if key == "W":                  # wear (letter selection)
+            if not any(t is not None and ITAB[t][0] == 2
+                       for t in self.pack):
                 self.msg = "you have no armour"
                 return False
-            self.arm = best
-            self.msg = "you are wearing the %s" % INAMES[best]
-            self.mturn()
-            return True
-        if key == "q":                      # quaff first potion
-            idx = next((i for i, t in enumerate(self.pack)
-                        if t is not None and ITAB[t][0] == 3), None)
-            if idx is None:
+            self.pending = "W"
+            return False
+        if key == "q":                  # quaff (letter selection)
+            if not any(t is not None and ITAB[t][0] == 3
+                       for t in self.pack):
                 self.msg = "you have no potion"
                 return False
-            code = ITAB[self.pack[idx]][1]
-            self.pack[idx] = None
-            if code == 1:
-                self.hp = min(self.maxhp, self.hp + 1 + self.rand(8))
-                self.msg = "you feel better now"
-            elif code == 2:
-                r = 1 + self.rand(16)
-                self.maxhp += 1
-                self.hp = min(self.maxhp, self.hp + r)
-                self.msg = "you feel much better now"
-            else:
-                self.strc += 1
-                self.msg = "you feel strong"
-            self.mturn()
-            return True
-        if key == "r":                     # read first scroll
-            idx = next((i for i, t in enumerate(self.pack)
-                        if t is not None and ITAB[t][0] == 4), None)
-            if idx is None:
+            self.pending = "q"
+            return False
+        if key == "r":                  # read (letter selection)
+            if not any(t is not None and ITAB[t][0] == 4
+                       for t in self.pack):
                 self.msg = "you have no scroll"
                 return False
-            code = ITAB[self.pack[idx]][1]
-            self.pack[idx] = None
-            if code == 1:
-                # teleport (DRE4): free of a LIVING monster only
-                while True:
-                    kth = self.rand(len(rooms))
-                    rx, ry, rw, rh = self.slot_rooms[rooms[kth]]
-                    x = rx + 1 + self.rand(rw - 2)
-                    y = ry + 1 + self.rand(rh - 2)
-                    if self.monster_at(x, y) is None:
-                        break
-                self.px, self.py = x, y
-                self.msg = "you feel a wrenching sensation"
-            else:
-                self.slp = 3 + self.rand(3)
-                self.msg = "the monsters fall asleep"
-            self.mturn()
-            return True
-        if key == "z":                      # zap first wand
-            idx = next((i for i, t in enumerate(self.pack)
-                        if t is not None and ITAB[t][0] == 5), None)
-            if idx is None:
+            self.pending = "r"
+            return False
+        if key == "z":                  # zap (letter selection)
+            if not any(t is not None and ITAB[t][0] == 5
+                       for t in self.pack):
                 self.msg = "you have no wand"
                 return False
-            # nearest living monster, manhattan, first-slot wins ties
-            best = bd = None
-            for mm in self.mon:
-                if mm[1] <= 0:
-                    continue
-                d = abs(mm[2] - self.px) + abs(mm[3] - self.py)
-                if best is None or d < bd:
-                    best, bd = mm, d
-            if best is None:
-                self.msg = "your wand fizzles"
-                self.mturn()
-                return True
-            self.aux[idx] -= 1
-            if ITAB[self.pack[idx]][1] == 1:
-                dmg = 1 + self.rand(8)
-            else:
-                dmg = 2 + self.rand(16)
-            best[1] -= dmg
-            if best[1] <= 0:
-                best[1] = 0
-                self.msg = "you destroyed the %s" % MNAMES[best[0]]
-                self.exp += MTAB[best[0]][6]
-                if self.exp >= self.lvl * 10:
-                    self.lvl += 1
-                    self.maxhp += 2
-                    self.hp = self.maxhp
-                    self.msg = "you feel stronger now"
-            else:
-                self.msg = "your wand hits the %s" % MNAMES[best[0]]
-            if self.aux[idx] == 0:          # empty wand: removed (DZ7)
-                self.pack[idx] = None
-                self.aux[idx] = 255
-            self.mturn()
-            return True
-        if key == "p":                      # put on first ring
-            idx = next((i for i, t in enumerate(self.pack)
-                        if t is not None and ITAB[t][0] == 6), None)
-            if idx is None:
+            self.pending = "z"
+            return False
+        if key == "p":                  # put on (letter selection)
+            if not any(t is not None and ITAB[t][0] == 6
+                       for t in self.pack):
                 self.msg = "you have no ring"
                 return False
-            self.ring = self.pack[idx]
-            self.pack[idx] = None
-            self.msg = "you put on the %s" % INAMES[self.ring]
-            self.mturn()
-            return True
-        if key == "e":                      # eat first food ration
-            idx = next((i for i, t in enumerate(self.pack)
-                        if t is not None and ITAB[t][0] == 7), None)
-            if idx is None:
+            self.pending = "p"
+            return False
+        if key == "e":                  # eat (letter selection)
+            if not any(t is not None and ITAB[t][0] == 7
+                       for t in self.pack):
                 self.msg = "you have no food"
                 return False
-            self.pack[idx] = None
-            self.hung = min(255, self.hung + 150)
-            self.msg = "that tasted delicious"
-            self.mturn()
-            return True
+            self.pending = "e"
+            return False
+        if key == "d":                  # drop (letter selection)
+            if all(t is None for t in self.pack):
+                self.msg = "you have nothing to drop"
+                return False
+            self.pending = "d"
+            return False
         if k in self.KEYS:
             dx, dy = self.KEYS[k]
             nx, ny = self.px + dx, self.py + dy
@@ -686,6 +633,125 @@ class Twin:
                         self.msg = "you fell through a trap door"
                         return True                # no monster turn
                     break
+            self.mturn()
+            return True
+        return False
+
+
+    # ---- Phase 7: execute a selected command on pack slot idx ----
+    # (the old "first/best" bodies, now keyed by the selected letter)
+    def _execute(self, cmd, idx):
+        t = self.pack[idx]
+        if cmd == "w":
+            self.wpn = t
+            self.msg = "you are wielding the %s" % INAMES[t]
+            self.mturn()
+            return True
+        if cmd == "W":
+            self.arm = t
+            self.msg = "you are wearing the %s" % INAMES[t]
+            self.mturn()
+            return True
+        if cmd == "q":
+            code = ITAB[t][1]
+            self.pack[idx] = None
+            if code == 1:
+                self.hp = min(self.maxhp, self.hp + 1 + self.rand(8))
+                self.msg = "you feel better now"
+            elif code == 2:
+                r = 1 + self.rand(16)
+                self.maxhp += 1
+                self.hp = min(self.maxhp, self.hp + r)
+                self.msg = "you feel much better now"
+            else:
+                self.strc += 1
+                self.msg = "you feel strong"
+            self.mturn()
+            return True
+        if cmd == "r":
+            code = ITAB[t][1]
+            self.pack[idx] = None
+            if code == 1:
+                # teleport (DRE4): free of a LIVING monster only
+                rooms = sorted(self.slot_rooms)
+                while True:
+                    kth = self.rand(len(rooms))
+                    rx, ry, rw, rh = self.slot_rooms[rooms[kth]]
+                    x = rx + 1 + self.rand(rw - 2)
+                    y = ry + 1 + self.rand(rh - 2)
+                    if self.monster_at(x, y) is None:
+                        break
+                self.px, self.py = x, y
+                self.msg = "you feel a wrenching sensation"
+            else:
+                self.slp = 3 + self.rand(3)
+                self.msg = "the monsters fall asleep"
+            self.mturn()
+            return True
+        if cmd == "z":
+            # nearest living monster, manhattan, first-slot wins ties
+            best = bd = None
+            for mm in self.mon:
+                if mm[1] <= 0:
+                    continue
+                d = abs(mm[2] - self.px) + abs(mm[3] - self.py)
+                if best is None or d < bd:
+                    best, bd = mm, d
+            if best is None:
+                self.msg = "your wand fizzles"
+                self.mturn()
+                return True
+            self.aux[idx] -= 1
+            if ITAB[t][1] == 1:
+                dmg = 1 + self.rand(8)
+            else:
+                dmg = 2 + self.rand(16)
+            best[1] -= dmg
+            if best[1] <= 0:
+                best[1] = 0
+                self.msg = "you destroyed the %s" % MNAMES[best[0]]
+                self.exp += MTAB[best[0]][6]
+                if self.exp >= self.lvl * 10:
+                    self.lvl += 1
+                    self.maxhp += 2
+                    self.hp = self.maxhp
+                    self.msg = "you feel stronger now"
+            else:
+                self.msg = "your wand hits the %s" % MNAMES[best[0]]
+            if self.aux[idx] == 0:          # empty wand: removed (DZ7)
+                self.pack[idx] = None
+                self.aux[idx] = 255
+            self.mturn()
+            return True
+        if cmd == "p":
+            self.ring = t
+            self.pack[idx] = None
+            self.msg = "you put on the %s" % INAMES[self.ring]
+            self.mturn()
+            return True
+        if cmd == "e":
+            self.pack[idx] = None
+            self.hung = min(255, self.hung + 150)
+            self.msg = "that tasted delicious"
+            self.mturn()
+            return True
+        if cmd == "d":                      # drop (Phase 7: DDROP)
+            slot = next((i for i, s in enumerate(self.items)
+                         if s is None), None)
+            if slot is None:                # no free floor slot
+                self.msg = "there is no room to drop that here"
+                return False                # no turn (DDPNR)
+            self.items[slot] = [t, self.px, self.py]
+            self.pack[idx] = None
+            if ITAB[t][0] == 5:             # a dropped wand loses charges
+                self.aux[idx] = 255
+            if self.wpn == t:               # unequip checks
+                self.wpn = -1
+            if self.arm == t:
+                self.arm = -1
+            if self.ring == t:
+                self.ring = -1
+            self.msg = "you dropped the %s" % INAMES[t]
             self.mturn()
             return True
         return False
@@ -1232,8 +1298,9 @@ class RogueBare(unittest.TestCase):
             keys, seed=seed, max_steps=25_000_000)
         self.assertEqual(0, pc, "death + key must warm boot")
         self.assertIn("you died", text)
+        self.assertIn(" score: ", text)      # Phase 7 score line
         fr = frames(text)[-1]
-        self.assertEqual(fr["msg"], "you died")
+        self.assertEqual(fr["msg"], tw2.msg)  # twin mirrors the score
 
     # ------------------------------------------------------------ Phase 3
     ITMT_ADDR = 0x016E
@@ -1343,8 +1410,18 @@ class RogueBare(unittest.TestCase):
         want = [255 if t is None else t for t in tw2.pack]
         self.assertEqual(pack, want, "pack cells vs twin")
 
+    @staticmethod
+    def _sel(tw, kind):
+        """The selection letter for the first pack slot of an ITAB kind
+        (Phase 7: commands wait for a..h), or None if the pack has none."""
+        for j, t in enumerate(tw.pack):
+            if t is not None and ITAB[t][0] == kind:
+                return chr(ord("a") + j)
+        return None
+
     def test_item_commands(self):
-        """After looting, w/W/q/i all behave exactly as the twin predicts."""
+        """After looting, w/W/q/i behave exactly as the twin predicts
+        (Phase 7: each command consumes a selection letter)."""
         best = None
         for seed in range(1, 26):
             keys, tw, sd = self.plan_loot(seed)
@@ -1355,7 +1432,14 @@ class RogueBare(unittest.TestCase):
                 break
         self.assertIsNotNone(best, "no weapon loot found in seeds 1..25")
         keys, tw, seed = best
-        script = keys + ["w", "W", "q", "i", "x"]
+        script = list(keys)
+        for cmd, kind in (("w", 1), ("W", 2), ("q", 3)):
+            letter = self._sel(tw, kind)
+            if letter is None:
+                continue          # empty of that kind: message, no prompt
+            script.append(cmd)
+            script.append(letter)
+        script += ["i", "x"]
         text, pc, starved, tw2, bus = self.run_and_twin(
             script, seed=seed, max_steps=60_000_000)
         self.assert_frame_matches(text, tw2, msg="items seed %d" % seed)
@@ -1622,7 +1706,7 @@ class RogueBare(unittest.TestCase):
         """Loot a scroll and read it: teleport or sleep, frame + cells."""
         keys, tw, seed = self._loot_of_kind(4)
         self.assertIsNotNone(seed, "no scroll loot in seeds 1..40")
-        script = keys + ["r"]
+        script = keys + ["r", self._sel(tw, 4)]
         text, pc, starved, tw2, bus = self.run_and_twin(
             script, seed=seed, max_steps=60_000_000)
         self.assert_frame_matches(text, tw2, msg="scroll seed %d" % seed)
@@ -1635,7 +1719,7 @@ class RogueBare(unittest.TestCase):
         """Loot a wand and zap: nearest monster, charges in WAUX."""
         keys, tw, seed = self._loot_of_kind(5)
         self.assertIsNotNone(seed, "no wand loot in seeds 1..40")
-        script = keys + ["z"]
+        script = keys + ["z", self._sel(tw, 5)]
         text, pc, starved, tw2, bus = self.run_and_twin(
             script, seed=seed, max_steps=60_000_000)
         self.assert_frame_matches(text, tw2, msg="wand seed %d" % seed)
@@ -1649,7 +1733,7 @@ class RogueBare(unittest.TestCase):
         """Loot a ring and put it on: RING cell, frame, monsters."""
         keys, tw, seed = self._loot_of_kind(6)
         self.assertIsNotNone(seed, "no ring loot in seeds 1..40")
-        script = keys + ["p"]
+        script = keys + ["p", self._sel(tw, 6)]
         text, pc, starved, tw2, bus = self.run_and_twin(
             script, seed=seed, max_steps=60_000_000)
         self.assert_frame_matches(text, tw2, msg="ring seed %d" % seed)
@@ -1661,7 +1745,7 @@ class RogueBare(unittest.TestCase):
         """Loot a ration and eat it: HUNG cell must match the twin."""
         keys, tw, seed = self._loot_of_kind(7)
         self.assertIsNotNone(seed, "no food loot in seeds 1..40")
-        script = keys + ["e"]
+        script = keys + ["e", self._sel(tw, 7)]
         text, pc, starved, tw2, bus = self.run_and_twin(
             script, seed=seed, max_steps=60_000_000)
         self.assert_frame_matches(text, tw2, msg="food seed %d" % seed)
@@ -2098,7 +2182,9 @@ class RogueBare(unittest.TestCase):
         for k in script:
             tw2.apply(k)
         self.assertTrue(tw2.dead, "twin must win")
-        self.assertEqual(tw2.msg, "you escaped with the amulet of yendor")
+        self.assertEqual(tw2.msg,
+                         "you escaped with the amulet of yendor"
+                         " score: 0")
         text, pc, starved, bus = run_game_poked(
             script, tail=str(seed), patches={invt: 19},
             max_steps=60_000_000)
@@ -2139,6 +2225,78 @@ class RogueBare(unittest.TestCase):
         self.assertEqual(tw.msg, "you see no stairs here")
         self.assertEqual(tw.depth, 1)
         self.assert_frame_matches(text, tw, msg="off-stairs")
+
+    # ------------------------------------------------------ Phase 7: polish
+
+    def test_select_letter(self):
+        """'q' waits for a pack letter: an invalid key is ignored, the
+        letter quaffs the selected potion."""
+        keys, tw, seed = self._loot_of_kind(3)
+        self.assertIsNotNone(seed, "no potion loot in seeds 1..40")
+        letter = self._sel(tw, 3)
+        script = keys + ["q", "x", letter]
+        text, pc, starved, tw2, bus = self.run_and_twin(
+            script, seed=seed, max_steps=60_000_000)
+        self.assertFalse(any(t is not None and ITAB[t][0] == 3
+                             for t in tw2.pack), "potion consumed")
+        self.assert_frame_matches(text, tw2,
+                                  msg="select seed %d" % seed)
+
+    def test_select_esc(self):
+        """ESC cancels a pending selection: 'never mind', nothing
+        consumed, no turn."""
+        keys, tw, seed = self._loot_of_kind(3)
+        self.assertIsNotNone(seed, "no potion loot in seeds 1..40")
+        script = keys + ["q", "\x1b", "x"]   # lone ESC: GETK pushes the
+        # next char back, so a follow-up key must exist (it is ignored
+        # after the cancellation)
+        text, pc, starved, tw2, bus = self.run_and_twin(
+            script, seed=seed, max_steps=60_000_000)
+        self.assertIn("never mind", text)
+        self.assertTrue(any(t is not None and ITAB[t][0] == 3
+                            for t in tw2.pack), "potion untouched")
+        self.assertFalse(tw2.dead)
+        self.assert_frame_matches(text, tw2,
+                                  msg="esc seed %d" % seed)
+
+    def test_drop(self):
+        """'d' + letter drops the item onto the floor: INVT and ITMT
+        cells match the twin."""
+        best = None
+        for seed in range(1, 41):
+            keys, tw, sd = self.plan_loot(seed)
+            if keys is None or tw.dead:
+                continue
+            if any(t is not None for t in tw.pack):
+                best = (keys, tw, sd)
+                break
+        self.assertIsNotNone(best, "no loot walk in seeds 1..40")
+        keys, tw, seed = best
+        letter = next(chr(ord("a") + j) for j, t in enumerate(tw.pack)
+                      if t is not None)
+        script = keys + ["d", letter]
+        text, pc, starved, tw2, bus = self.run_and_twin(
+            script, seed=seed, max_steps=60_000_000)
+        self.assertIn("you dropped the ", text)
+        m = bus.mem
+        got = [m[self.INVT_ADDR + i] for i in range(8)]
+        want = [255 if t is None else t for t in tw2.pack]
+        self.assertEqual(got, want, "INVT cells vs twin pack")
+        itmt = self.ITMT_ADDR
+        goti = sorted(tuple(m[itmt + 3 * i:itmt + 3 * i + 3])
+                      for i in range(6) if m[itmt + 3 * i + 1] != 255)
+        wanti = sorted(tuple(s) for s in tw2.items if s is not None)
+        self.assertEqual(goti, wanti, "ITMT cells vs twin items")
+        self.assert_frame_matches(text, tw2,
+                                  msg="drop seed %d" % seed)
+
+    def test_drop_empty(self):
+        """'d' with an empty pack: the message, no turn, no prompt."""
+        text, pc, starved, tw, bus = self.run_and_twin(
+            ["d"], max_steps=10_000_000)
+        self.assertIn("you have nothing to drop", text)
+        self.assertFalse(tw.dead)
+        self.assert_frame_matches(text, tw, msg="empty drop")
 
 
 if __name__ == "__main__":

@@ -42,6 +42,14 @@
 ; to MAXHP), hunger warnings at HUNG 100/50, and the status line gains
 ; E:exp. Traps spawn last in the PRNG stream (after items).
 ;
+; Phase 7 (polish): interactive item selection - w/W/q/r/z/p/e wait
+; for a pack letter a..h (the inventory 'i' lists those letters);
+; invalid keys are ignored, ESC cancels ("never mind", no turn). The
+; "auto best/first" documented deviation is GONE. New 'd' drop: drop
+; a pack item onto the floor (unequips, a wand loses its charges, no
+; free floor slot refuses). Death and win frames append a score line
+; (core-spec 5): the gold is the score.
+;
 ; Phase 6 (amulet + win): at depth 26 the stairs are replaced by the
 ; amulet of Yendor (item type 19, kind 8, glyph '"'): "if depth == 26:
 ; place AMULET" (core-spec 2). '<' ascends from the stairs: DEPTH-1,
@@ -129,7 +137,9 @@ REMC:	ds	1
 DGI:	ds	1
 DGC:	ds	1
 DGTS:	ds	5
-MSG:	ds	40			; message line ('$'-terminated)
+MSG:	ds	56			; message line ('$'-terminated). Phase 7:
+				; 40 -> 56: the death/win message + the
+				; appended score must not overrun into LB/MAP
 LB:	ds	112			; render line buffer
 MAP:	ds	1638			; 21 rows x 78 cols terrain
 
@@ -235,6 +245,21 @@ MAIN:	call	FRAME
 
 ; DDEATH: render the death frame, wait for one key, warm boot.
 DDEATH:
+; Phase 7: the score line (core-spec 5) - the gold carries as the
+; score, appended to whatever the death/win message left in MSG.
+	lxi	d,M_SCORE
+	call	APPSTR
+	lhld	GOLDL
+	mov	b,h
+	mov	c,l
+	lxi	h,MSG
+DDT1:	mov	a,m
+	cpi	'$'
+	jz	DDT2
+	inx	h
+	jmp	DDT1
+DDT2:	call	PR16B
+	mvi	m,'$'
 	call	FRAME
 DD1:	call	GETK
 	ora	a
@@ -270,6 +295,8 @@ DISPATCH:
 	jz	DRING
 	cpi	'e'
 	jz	DEAT
+	cpi	'd'
+	jz	DDROP
 	cpi	'h'
 	jz	DH
 	cpi	'H'
@@ -2947,7 +2974,7 @@ TI2:	lda	SCR4
 	jmp	TI1
 TIX:	ret
 
-; DWIELD: 'w' - wield the best weapon in the pack
+; DWIELD: 'w' - wield a weapon (Phase 7 letter selection)
 DWIELD:
 	mvi	a,255
 	sta	BITEM
@@ -2992,10 +3019,21 @@ DW3:	lda	SCR3
 	jmp	DW1
 DW2:	lda	BITEM
 	cpi	255
-	jnz	DW4
+	jnz	DW4I
 	lxi	d,M_NOWEAPON
 	call	SETMSG
 	ret			; no weapon: no turn
+DW4I:	mvi	b,1		; Phase 7: letter selection (kind 1)
+	call	GETITEM
+	cpi	255
+	jz	DNEVER
+	sta	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	sta	BITEM
 DW4:	lda	BITEM
 	sta	WPN
 	lxi	d,M_WIELD
@@ -3005,7 +3043,7 @@ DW4:	lda	BITEM
 	call	MTURN
 	ret
 
-; DWEAR: 'W' - wear the best armour in the pack
+; DWEAR: 'W' - wear armour (Phase 7 letter selection)
 DWEAR:
 	mvi	a,255
 	sta	BITEM
@@ -3049,10 +3087,21 @@ DW7:	lda	SCR3
 	jmp	DW5
 DW6:	lda	BITEM
 	cpi	255
-	jnz	DW8
+	jnz	DW8I
 	lxi	d,M_NOARMOUR
 	call	SETMSG
 	ret			; no armour: no turn
+DW8I:	mvi	b,2		; Phase 7: letter selection (kind 2)
+	call	GETITEM
+	cpi	255
+	jz	DNEVER
+	sta	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	sta	BITEM
 DW8:	lda	BITEM
 	sta	ARMR
 	lxi	d,M_WEAR
@@ -3062,7 +3111,7 @@ DW8:	lda	BITEM
 	call	MTURN
 	ret
 
-; DQUAFF: 'q' - quaff the first potion in the pack
+; DQUAFF: 'q' - quaff a potion (Phase 7 letter selection)
 DQUAFF:
 	xra	a
 	sta	SCR3
@@ -3085,7 +3134,12 @@ DQ2:	lda	SCR3
 	inr	a
 	sta	SCR3
 	jmp	DQ1
-DQ3:	lda	SCR3
+DQ3:	mvi	b,3		; Phase 7: letter selection
+	call	GETITEM
+	cpi	255
+	jz	DNEVER
+	sta	SCR3
+	lda	SCR3
 	mov	e,a
 	mvi	d,0
 	lxi	h,INVT
@@ -3211,7 +3265,167 @@ IV9:	call	GETK
 	jz	IV9
 	ret
 
-; DREAD: 'r' - read the first scroll in the pack (no turn if none).
+; ---------------------------------------------------------------------------
+; Phase 7: interactive item selection (Rogue-style: no prompt text,
+; the command waits for a pack letter a..h; 'i' lists the pack with
+; those letters). GETITEM: B = wanted ITAB kind (255 = any kind).
+; Valid = non-empty slot of that kind; other keys ignored; ESC
+; cancels. Returns A = slot index, or 255 = cancelled.
+; ---------------------------------------------------------------------------
+GETITEM:
+	mov	a,b
+	sta	BITEM		; the kind must survive GETK/BDOS calls
+GI1:	call	GETK
+	ora	a
+	jz	GI1
+	cpi	ESC
+	jz	GIESC
+	cpi	'a'
+	jc	GI1		; below 'a': ignore
+	cpi	'i'
+	jnc	GI1		; above 'h': ignore
+	sui	'a'
+	sta	SCR4		; candidate slot
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	cpi	255
+	jz	GI1		; empty slot: ignore
+	sta	MDX		; save the type
+	lda	BITEM
+	cpi	255
+	jz	GIOK		; any kind accepted
+	mov	b,a		; wanted kind
+	lda	MDX
+	call	ITABIX
+	mov	a,m		; kind
+	cmp	b
+	jnz	GI1
+GIOK:	lda	MDX
+	sta	BITEM		; the selected type
+	lda	SCR4
+	ret
+GIESC:	mvi	a,255
+	ret
+
+; DNEVER: selection cancelled with ESC: "never mind", no turn.
+DNEVER:
+	lxi	d,M_NEVER
+	call	SETMSG
+	ret
+
+; DDROP: 'd' - drop a pack item (letter selection, any kind) onto
+; the floor at the player's cell; unequips it if wielded/worn/ringed,
+; a dropped wand loses its charges. A turn. Empty pack -> "you have
+; nothing to drop" (no turn); no free floor slot -> "there is no room
+; to drop that here" (no turn, nothing changes).
+DDROP:
+	lxi	h,INVT
+	mvi	b,8
+DDP1:	mov	a,m
+	cpi	255
+	jnz	DDP2
+	inx	h
+	dcr	b
+	jnz	DDP1
+	lxi	d,M_NODROP	; empty pack
+	call	SETMSG
+	ret
+DDP2:	mvi	b,255		; any kind
+	call	GETITEM
+	cpi	255
+	jz	DNEVER
+	sta	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	sta	BITEM		; the dropped type
+; free floor slot? (ITMT rows are (type,x,y): x at +1)
+	xra	a
+	sta	SCR4
+DDP3:	lda	SCR4
+	cpi	6
+	jnc	DDPNR
+	lda	SCR4
+	mov	e,a
+	mvi	d,0
+	lxi	h,ITMT
+	dad	d
+	dad	d
+	dad	d
+	inx	h		; -> x byte
+	mov	a,m
+	cpi	255
+	jz	DDP4		; free
+	lda	SCR4
+	inr	a
+	sta	SCR4
+	jmp	DDP3
+DDP4:	dcx	h		; back to the type byte (x is at +1!)
+	lda	BITEM
+	mov	m,a		; type
+	inx	h
+	lda	PX
+	mov	m,a		; x
+	inx	h
+	lda	PY
+	mov	m,a		; y
+; remove from the pack
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mvi	m,255
+; a dropped wand loses its charges
+	lda	BITEM
+	call	ITABIX
+	mov	a,m
+	cpi	5
+	jnz	DDP5
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,WAUX
+	dad	d
+	mvi	m,255
+DDP5:	; unequip checks (WPN/ARMR/RING hold types)
+	lda	WPN
+	mov	b,a
+	lda	BITEM
+	cmp	b
+	jnz	DDP6
+	mvi	a,255
+	sta	WPN
+DDP6:	lda	ARMR
+	mov	b,a
+	lda	BITEM
+	cmp	b
+	jnz	DDP7
+	mvi	a,255
+	sta	ARMR
+DDP7:	lda	RING
+	mov	b,a
+	lda	BITEM
+	cmp	b
+	jnz	DDP8
+	mvi	a,255
+	sta	RING
+DDP8:	lxi	d,M_DROP
+	call	SETMSG
+	lda	BITEM
+	call	APPINAME
+	call	MTURN
+	ret
+DDPNR:	lxi	d,M_NOROOM
+	call	SETMSG
+	ret
+
+; DREAD: 'r' - read a scroll (Phase 7 letter selection; no turn if none).
 ; Code 1: teleport to a random room cell free of a living monster.
 ; Code 2: freeze all monsters for 3+RAND(3) turns.
 DREAD:
@@ -3236,7 +3450,12 @@ DRE2:	lda	SCR3
 	inr	a
 	sta	SCR3
 	jmp	DRE1
-DRE3:	lda	SCR3
+DRE3:	mvi	b,4		; Phase 7: letter selection
+	call	GETITEM
+	cpi	255
+	jz	DNEVER
+	sta	SCR3
+	lda	SCR3
 	mov	e,a
 	mvi	d,0
 	lxi	h,INVT
@@ -3279,7 +3498,7 @@ DRENP:	lxi	d,M_NOSCROLL
 	call	SETMSG
 	ret
 
-; DZAP: 'z' - zap the first wand in the pack at the nearest living
+; DZAP: 'z' - zap a wand (Phase 7 letter selection) at the nearest living
 ; monster (manhattan distance, first slot wins ties; no RNG for target).
 ; Drain: 1+RAND(8), fire: 2+RAND(16). A fizzle (no target) still
 ; consumes the turn. An empty wand is removed from the pack.
@@ -3305,7 +3524,12 @@ DZ2:	lda	SCR3
 	inr	a
 	sta	SCR3
 	jmp	DZ1
-DZ3:	lda	SCR3
+DZ3:	mvi	b,5		; Phase 7: letter selection
+	call	GETITEM
+	cpi	255
+	jz	DNEVER
+	sta	SCR3
+	lda	SCR3
 	mov	e,a
 	mvi	d,0
 	lxi	h,INVT
@@ -3440,7 +3664,7 @@ DZNP:	lxi	d,M_NOWAND
 	call	SETMSG
 	ret
 
-; DRING: 'p' - put on the first ring in the pack (replaces the worn
+; DRING: 'p' - put on a ring (Phase 7 letter selection; replaces the worn
 ; ring; the old one is lost). No turn if none.
 DRING:
 	xra	a
@@ -3464,7 +3688,12 @@ DRG2:	lda	SCR3
 	inr	a
 	sta	SCR3
 	jmp	DRG1
-DRG3:	lda	SCR3
+DRG3:	mvi	b,6		; Phase 7: letter selection
+	call	GETITEM
+	cpi	255
+	jz	DNEVER
+	sta	SCR3
+	lda	SCR3
 	mov	e,a
 	mvi	d,0
 	lxi	h,INVT
@@ -3483,7 +3712,7 @@ DRGNP:	lxi	d,M_NORING
 	call	SETMSG
 	ret
 
-; DEAT: 'e' - eat the first food ration in the pack: HUNG+150 (clamped
+; DEAT: 'e' - eat a food ration (Phase 7 letter selection): HUNG+150 (clamped
 ; to 255). No turn if none.
 DEAT:
 	xra	a
@@ -3507,7 +3736,12 @@ DE2:	lda	SCR3
 	inr	a
 	sta	SCR3
 	jmp	DE1
-DE3:	lda	SCR3
+DE3:	mvi	b,7		; Phase 7: letter selection
+	call	GETITEM
+	cpi	255
+	jz	DNEVER
+	sta	SCR3
+	lda	SCR3
 	mov	e,a
 	mvi	d,0
 	lxi	h,INVT
@@ -3606,6 +3840,11 @@ M_HUNGRY:	db	"you are starting to feel hungry",0
 M_WEAK:	db	"you feel weak with hunger",0
 M_NOWUP:	db	"there is nothing up there",0
 M_WIN:	db	"you escaped with the amulet of yendor",0
+M_NEVER:	db	"never mind",0
+M_NODROP:	db	"you have nothing to drop",0
+M_DROP:	db	"you dropped the ",0
+M_NOROOM:	db	"there is no room to drop that here",0
+M_SCORE:	db	" score: ",0
 
 ; Item table: [kind,a,b,0] x 12; kind 1 weapon (a hit, b dmg bonus),
 ; 2 armour (a ac), 3 potion (a code: 1 heal, 2 extra heal, 3 strength)
