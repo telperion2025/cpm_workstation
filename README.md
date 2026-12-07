@@ -14,13 +14,17 @@ B: and the 5MB C:; programs cross-assembled with our own asm80 run under CCP;
 all four banked-RAM BIOS calls (BNKCAL/BNKCPY/BNKCPYR/BNKGET) work via the
 trampoline; 59/59 tests green plus the CC80.COM battery (10/10,
 `python3 tests/cc80cpm_bare.py`). CC80.COM, the CP/M-resident C compiler, is
-rebuilt and green on all 10 test programs. Milestone M7 (STAT, PIP, polish)
-open.
+rebuilt and green on all 10 test programs. BAS80.COM, a GW-BASIC-flavoured
+BASIC interpreter resident on CP/M (16-bit signed integer arithmetic, string
+vars, 1-D integer arrays, FOR/NEXT, GOSUB/RETURN, SAVE/LOAD), is green on all
+29 battery cases (`python3 tests/basic_bare.py`, also in run_all as
+test_basic). Milestone M7 (STAT, PIP, polish) open.
 
 ## Writing software for the workstation
 
-Four routes: assembly with our own cross-assembler, C with cc80, C on the
-machine itself with CC80.COM, or Forth with SYNTON 80:
+Five routes: assembly with our own cross-assembler, C with cc80, C on the
+machine itself with CC80.COM, BASIC on the machine itself with BAS80.COM, or
+Forth with SYNTON 80:
 
 ```sh
 # Forth (SYNTON M3 port, see docs/04-synton80-spec.md)
@@ -34,6 +38,10 @@ python3 tools/cpmfs.py disks/a.img put HELLO.COM hello.com
 
 # or assembly directly
 python3 tools/asm80.py -o hello.com --origin 0100h hello.asm
+
+# BASIC on the machine itself (BAS80)
+python3 tools/asm80.py -o BAS80.COM --origin 0100h tools/basiccpm.asm
+python3 tools/cpmfs.py disks/a.img put BAS80.COM BAS80.COM
 ```
 
 cc80 (`tools/cc80.py`) compiles a C subset (int/char/void, pointers, 1-D
