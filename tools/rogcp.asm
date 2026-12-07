@@ -173,6 +173,15 @@ SPD1:
 	sta	GOLDL
 	sta	GOLDL+1
 	sta	PBK
+	lxi	h,INVT		; Phase 3: pack, weapon, armour start empty (boot only)
+	mvi	b,8
+SPIN1:	mvi	m,255
+	inx	h
+	dcr	b
+	jnz	SPIN1
+	mvi	a,255
+	sta	WPN
+	sta	ARMR
 	lxi	h,M_CLR
 	call	PRS
 	call	GENMAP
@@ -211,7 +220,7 @@ DISPATCH:
 	cpi	's'
 	jz	DREST
 	cpi	'>'			; descend: Phase 4
-	jz	DNOSTAIRS
+	jz	DDESCEND
 	cpi	'i'
 	jz	DINV
 	cpi	'w'
@@ -298,6 +307,37 @@ DN1:	mvi	a,1
 DNOSTAIRS:
 	lxi	d,M_NOSTAIRS
 	call	SETMSG
+	ret
+
+; DDESCEND: '>' - descend if standing on the stairs (terrain 5).
+; DEPTH+1, regenerate the level (map, gold, monsters, items) from the
+; continuing PRNG stream; player stats, gold, pack, weapon and armour
+; persist. No monster turn: the new level starts fresh.
+DDESCEND:
+	lda	PX
+	sta	X1
+	lda	PY
+	sta	Y1
+	call	TERXY			; A = terrain at (PX,PY)
+	cpi	5
+	jnz	DNOSTAIRS	; not on the stairs
+	lda	DEPTH
+	inr	a
+	sta	DEPTH
+	call	GENMAP		; new level; keeps HP/STRC/GOLDL/INVT/WPN/ARMR
+	lxi	d,M_WELC2
+	call	SETMSG
+	lxi	h,MSG
+DDSC1:	mov	a,m
+	cpi	'$'
+	jz	DDSC2
+	inx	h
+	jmp	DDSC1
+DDSC2:	lda	DEPTH
+	mov	c,a
+	mvi	b,0
+	call	PR16B		; append the level number
+	mvi	m,'$'
 	ret
 
 ; DREST: '.' / SPACE / s - pass a turn (monsters move).
@@ -758,7 +798,8 @@ GMMOK:	pop	h		; entry ptr
 	mov	m,a		; y
 	jmp	GMMP		; next monster
 GMMX:
-; Phase 3 init: mark all floor item slots, pack slots, weapon/armour empty
+; Phase 3 init: mark all floor item slots empty (pack/wpn/armr are NOT
+; touched here: they persist across descents and are initialised at boot)
 	lxi	h,ITMT
 	mvi	b,6
 ITIN1:	mvi	m,0
@@ -769,15 +810,6 @@ ITIN1:	mvi	m,0
 	inx	h
 	dcr	b
 	jnz	ITIN1
-	lxi	h,INVT
-	mvi	b,8
-ITIN2:	mvi	m,255
-	inx	h
-	dcr	b
-	jnz	ITIN2
-	mvi	a,255
-	sta	WPN
-	sta	ARMR
 ; items: n = 1+RAND(3), type = RAND(12), cell like gold (Phase 3)
 	lxi	b,3
 	call	RANDN
@@ -2721,6 +2753,7 @@ CL7:	db	0,7,14
 BTAB:	db	2,2,2,5,5,5,8,8,8
 M_WELCOME:	db	"Welcome to the Dungeons of Doom!",0
 M_NOSTAIRS:	db	"you see no stairs here",0
+M_WELC2:	db	"welcome to level ",0
 M_FOUND:	db	"you found ",0
 M_GOLDSUF:	db	" gold",0
 M_BYE:		db	"Thanks for playing ROG80.",CR,LF,"$"

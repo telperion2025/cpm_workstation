@@ -382,7 +382,17 @@ class Twin:
             self.mturn()
             return True
         if k == ">":
-            self.msg = "you see no stairs here"
+            if self.map[self.py][self.px] == 5:   # on the stairs: descend
+                self.depth += 1
+                self.map = [[0] * MW for _ in range(MH)]
+                self.slot_rooms = {}
+                self.goldt = []
+                self.mon = []
+                self.items = [None] * 6
+                self.genmap()                    # PRNG stream continues
+                self.msg = "welcome to level %d" % self.depth
+            else:
+                self.msg = "you see no stairs here"
             return True
         if key == "i":                      # inventory: no turn
             self.inv = True
@@ -1115,6 +1125,151 @@ class RogueBare(unittest.TestCase):
             keys, max_steps=10_000_000)
         self.assertEqual((tw2.px, tw2.py), before, "dismiss must not move")
         self.assert_frame_matches(text, tw2, msg="inventory dismiss")
+
+    @staticmethod
+    def plan_stairs(seed, max_keys=80):
+        """BFS walk to the stairs cell and descend."""
+        from collections import deque
+        tw = Twin(seed)
+        inv = {v: k for k, v in Twin.KEYS.items()}
+        keys = []
+        for _ in range(max_keys):
+            if tw.dead:
+                return None, None, None
+            if tw.map[tw.py][tw.px] == 5:
+                keys.append(">")
+                tw.apply(">")
+                return keys, tw, seed
+            start = (tw.px, tw.py)
+            blocked = {(m[2], m[3]) for m in tw.mon if m[1] > 0}
+            prev = {start: None}
+            q = deque([start])
+            goal = None
+            while q and goal is None:
+                cur = q.popleft()
+                for d in ((1, 0), (-1, 0), (0, 1), (0, -1),
+                          (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                    c = (cur[0] + d[0], cur[1] + d[1])
+                    if (c in prev or not (0 <= c[0] < MW and 0 <= c[1] < MH)
+                            or tw.map[c[1]][c[0]] in (0, 2)
+                            or c in blocked):
+                        continue
+                    prev[c] = cur
+                    if tw.map[c[1]][c[0]] == 5:
+                        goal = c
+                        break
+                    q.append(c)
+            if goal is None:
+                return None, None, None
+            path = []
+            c = goal
+            while prev[c] is not None:
+                path.append(c)
+                c = prev[c]
+            nxt = path[-1]
+            key = inv[(nxt[0] - tw.px, nxt[1] - tw.py)]
+            keys.append(key)
+            tw.apply(key)
+        return None, None, None
+
+    def test_descend_matches_twin(self):
+        """Walk to the stairs, '>': level 2 must match the twin exactly."""
+        best = None
+        for seed in range(1, 26):
+            keys, tw, sd = self.plan_stairs(seed)
+            if keys is None or tw.dead:
+                continue
+            if best is None or len(keys) < len(best[0]):
+                best = (keys, tw, sd)
+            if best is not None and len(best[0]) <= 15:
+                break
+        self.assertIsNotNone(best, "no stairs walk found in seeds 1..25")
+        keys, tw, seed = best
+        self.assertEqual(tw.depth, 2)
+        text, pc, starved, tw2, bus = self.run_and_twin(
+            keys, seed=seed, max_steps=25_000_000)
+        self.assertIn("welcome to level 2", text)
+        self.assert_frame_matches(text, tw2, msg="descend seed %d" % seed)
+        # depth cell + level-2 monster spawns must match the twin
+        self.assertEqual(bus.mem[0x0105], tw2.depth, "DEPTH cell")
+        m = bus.mem
+        for i, mon in enumerate(tw2.mon):
+            got = list(m[self.MONST_ADDR + 4 * i:
+                        self.MONST_ADDR + 4 * i + 4])
+            self.assertEqual(got, mon, "level-2 slot %d" % i)
+        for i, s in enumerate(tw2.items):
+            got = list(m[self.ITMT_ADDR + 3 * i:
+                        self.ITMT_ADDR + 3 * i + 3])
+            want = [s[0], s[1], s[2]] if s is not None else [0, 255, 0]
+            self.assertEqual(got, want, "level-2 item slot %d" % i)
+
+    def test_pack_survives_descent(self):
+        """Loot an item, walk to the stairs, descend: pack persists."""
+        plan = None
+        for seed in range(1, 30):
+            loot_keys, tw1, sd = self.plan_loot(seed)
+            if loot_keys is None or tw1.dead:
+                continue
+            if not any(t is not None for t in tw1.pack):
+                continue
+            # continue the same twin to the stairs
+            keys = list(loot_keys)
+            tw = tw1
+            from collections import deque
+            inv = {v: k for k, v in Twin.KEYS.items()}
+            ok = True
+            for _ in range(80):
+                if tw.dead:
+                    ok = False
+                    break
+                if tw.map[tw.py][tw.px] == 5:
+                    keys.append(">")
+                    tw.apply(">")
+                    break
+                start = (tw.px, tw.py)
+                blocked = {(mm[2], mm[3]) for mm in tw.mon if mm[1] > 0}
+                prev = {start: None}
+                q = deque([start])
+                goal = None
+                while q and goal is None:
+                    cur = q.popleft()
+                    for d in ((1, 0), (-1, 0), (0, 1), (0, -1),
+                              (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                        c = (cur[0] + d[0], cur[1] + d[1])
+                        if (c in prev
+                                or not (0 <= c[0] < MW and 0 <= c[1] < MH)
+                                or tw.map[c[1]][c[0]] in (0, 2)
+                                or c in blocked):
+                            continue
+                        prev[c] = cur
+                        if tw.map[c[1]][c[0]] == 5:
+                            goal = c
+                            break
+                        q.append(c)
+                if goal is None:
+                    ok = False
+                    break
+                path = []
+                c = goal
+                while prev[c] is not None:
+                    path.append(c)
+                    c = prev[c]
+                nxt = path[-1]
+                key = inv[(nxt[0] - tw.px, nxt[1] - tw.py)]
+                keys.append(key)
+                tw.apply(key)
+            if ok and tw.depth == 2 and any(t is not None for t in tw.pack):
+                plan = (keys, tw, seed)
+                break
+        self.assertIsNotNone(plan, "no loot+stairs walk found in seeds 1..29")
+        keys, tw, seed = plan
+        text, pc, starved, tw2, bus = self.run_and_twin(
+            keys, seed=seed, max_steps=60_000_000)
+        self.assertEqual(tw2.depth, 2)
+        self.assert_frame_matches(text, tw2, msg="pack descent seed %d" % seed)
+        pack = list(bus.mem[self.INVT_ADDR:self.INVT_ADDR + 8])
+        want = [255 if t is None else t for t in tw2.pack]
+        self.assertEqual(pack, want, "pack must survive the descent")
 
     def test_seed_cell_matches_twin(self):
         """After generation the PRNG state must equal the twin's seed."""
