@@ -77,6 +77,22 @@ on an 8080 under CP/M 2.2). Should verbatim code from a BSD-licensed
 game ever be taken, its licence terms apply to those files and must
 be preserved with them.
 
+## ROG80 and Rogue
+
+`tools/rogcp.asm` (the CP/M-resident Rogue clone) is likewise an
+original, from-scratch implementation. The original Rogue (AI Design
+1980s releases, incl. the Rogue 5.x line; C/UNIX, BSD-lineage
+licences) was used as a *semantic reference* only: the room-and-
+corridor dungeon idiom, the 3x3 slot layout, the h j k l y u b n
+movement set and the gold-pickup convention define the behaviour
+ROG80 imitates, at the phase-0/1 subset. No Rogue source code is
+included in or derived into this project (nor could 1980s C/UNIX
+code run on an 8080 under CP/M 2.2). ROG80's level generator, PRNG
+and all code are original. Should any behaviour or text ever be
+taken verbatim from a specific Rogue version or descendant, that
+version's licence terms apply to the affected material and must be
+preserved with it.
+
 ## Everything else
 
 The emulator (`cpmw/`), assembler (`tools/asm80.py`), filesystem

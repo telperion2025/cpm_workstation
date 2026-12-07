@@ -1,0 +1,91 @@
+# 11 — ROG80: the CP/M-resident Rogue clone
+
+ROG80.COM is a **Rogue clone** resident on CP/M 2.2, written from
+scratch in 8080 assembly (`tools/rogcp.asm`), following the
+architecture conventions of the project's other resident tools
+(NANO80, VI80, ADVENT80, TET80): direct BDOS console I/O (functions
+2, 9 and 6), no file access while playing, ANSI/Tier-2 console
+escapes for the full-screen playfield, warm boot to `A>` on QUIT.
+
+This is phase 0/1 of an Option A port (close Rogue 5.x clone, full
+tables) per the ROGUE project's core-spec: deterministic level
+generation, movement and gold are in; monsters, items, stairs
+descent and the amulet come in later phases.
+
+## Licensing: Rogue as semantic reference only
+
+The original Rogue (AI Design 1980s releases, C/UNIX) cannot run
+on an 8080 under CP/M 2.2, and no Rogue source is included in or
+derived into this project. ROG80 is therefore a **clean-room
+implementation**: the room-and-corridor dungeon idiom, the
+movement set and the gold convention follow the original's
+documented behaviour as *semantic reference*, exactly as GCC is
+reference for cc80 and ADVENTURE for ADVENT80 (see
+`LICENSES/README.md`).
+
+## Build and usage
+
+```sh
+python3 tools/asm80.py -o ROG80.COM --origin 0100h tools/rogcp.asm
+python3 tools/cpmfs.py disks/a.img put ROG80.COM ROG80.COM
+```
+
+```
+A> ROG80 1234
+```
+
+The optional decimal argument seeds the level generator (default
+1). The screen is a 78x21 playfield (screen rows 2-22), a message
+line at row 1 and a status line at row 24: `F:1 H:12/12 S:16 G:0
+L:1` (floor/depth, hp, strength, gold, level).
+
+## Command set
+
+- **h j k l** and **y u b n** — move west/east/north/south and the
+  four diagonals (ANSI arrows map to h/j/k/l)
+- **.** / SPACE / **s** — rest (consume a turn)
+- **>** — descend (phase 4; prints "you see no stairs here" for now)
+- **Q** — quit back to `A>` ("Thanks for playing ROG80.")
+
+Movement into void or wall is blocked and consumes nothing (no
+turn). Walking onto a gold pile picks it up: "you found N gold".
+
+## Level generation (deterministic)
+
+Terrain codes: 0 void, 1 floor `.`, 2 wall `#`, 3 corridor `#,
+4 door `+`, 5 stairs `>`. Nine room slots in a 3x3 grid (26x7
+slot cells on the 78x21 map): slot 0 always present, slot s>=1
+present unless RAND(8)==7; w=8+RAND(13), h=3+RAND(4), placed at
+(col*26)+RAND(26-w), (band*7)+RAND(7-h); ring=wall, interior=floor.
+Per present slot: horizontal link to the next present slot in the
+band, then a vertical link if slot+3 is present; one COIN per link
+picks the L-leg order. Corridor marking: void->corridor,
+wall->door. Stairs and 4+RAND(5) gold piles (value 2+RAND(23)) at
+random interior cells; the player starts at the centre of room 0.
+
+PRNG (core-spec 6, normative): seed = (seed*25173 + 13849) mod
+65536, RAND(n) = seed mod n, COIN = seed AND 1; seed from the CP/M
+command tail. The same seed always builds the same dungeon, which
+keeps the battery byte-exact.
+
+## Memory and I/O layout
+
+Image origin 0100h; `jmp START` then the RAM cells: SEED (2),
+DEPTH, PX/PY, HP/MAXHP/STRC/LVL, EXPL (2), GOLDL (2), X1/Y1 and
+T1/T2/T3 scratch, CNTM/RNUM/KTH/KCNT, link scratch (S1A/S1B,
+LAX/LBX/LAY/LBY, VCX/HLY, RX/RY/RW/RH), SCR3/SCR4, GNUM, GOLDT
+(10 piles x 3 bytes, 255 = removed), ROOMT (9 rooms x 5 bytes),
+print scratch, MSG (40), LB (112) and MAP (1638 = 21x78). Console
+output is BDOS 2/9 with ESC sequences; input is BDOS 6 with
+E=0FFh polls and the VI80 lone-ESC pushback idiom for arrows.
+
+## Tests
+
+`python3 tests/rogue_bare.py` (also in run_all as test_rog): a
+bare-8080 battery of 17 cases that runs the real image on the
+project's 8080 core with a BDOS stub. It includes a byte-exact
+Python "twin" of the PRNG, map generator, movement and gold
+mechanics, compared frame-by-frame against the rendered output
+(seeds 1-7), plus determinism, seed-from-tail, seed-cell vs twin,
+movement/arrow/uppercase tests, a greedy gold-walk planner
+(seeds 1-12), rest keys, no-stairs message and warm-boot checks.

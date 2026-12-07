@@ -355,6 +355,18 @@ def test_tet(t):
         FAIL.append("tet80: %s" % f)
 
 
+def test_rog(t):
+    """ROG80.COM: CP/M-resident Rogue battery (bare-8080)."""
+    sys.path.insert(0, HERE)
+    import unittest
+    import rogue_bare
+    suite = unittest.TestLoader().loadTestsFromModule(rogue_bare)
+    result = unittest.TextTestRunner(verbosity=0).run(suite)
+    t.true("rog80 battery", result.wasSuccessful())
+    for f, _ in result.failures + result.errors:
+        FAIL.append("rog80: %s" % f)
+
+
 def test_forth(t):
     sys.path.insert(0, HERE)
     from forth_bare import ForthHarness, BATTERY

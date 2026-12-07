@@ -34,16 +34,20 @@ TET80.COM, a Tetris game resident on CP/M (clean-room 8080, 10x20
 board, seven shapes, turn-based gravity, deterministic piece order),
 is green on all 34 battery cases (`python3 tests/tet_bare.py`, also
 in run_all as test_tet).
+ROG80.COM, a Rogue clone resident on CP/M (clean-room 8080, Rogue 5.x
+fidelity, deterministic LCG level generation, 78x21 dungeons, gold,
+turn-based play), is green on all 17 battery cases
+(`python3 tests/rogue_bare.py`, also in run_all as test_rog).
 Milestone M7 (STAT, PIP, polish) open.
 
 ## Writing software for the workstation
 
-Nine routes: assembly with our own cross-assembler, C with cc80, C on the
+Ten routes: assembly with our own cross-assembler, C with cc80, C on the
 machine itself with CC80.COM, BASIC on the machine itself with BAS80.COM,
 Pascal on the machine itself with PAS80.COM, Forth with SYNTON 80, edit
 text on the machine itself with NANO80 or VI80, or play Adventure on the
-machine itself with ADVENT80, or Tetris on the machine itself with
-TET80:
+machine itself with ADVENT80, Tetris on the machine itself with TET80,
+or Rogue on the machine itself with ROG80:
 
 ```sh
 # Forth (SYNTON M3 port, see docs/04-synton80-spec.md)
@@ -81,6 +85,10 @@ python3 tools/cpmfs.py disks/a.img put ADVENT80.COM ADVENT80.COM
 # Or Tetris on the machine itself (TET80)
 python3 tools/asm80.py -o TET80.COM --origin 0100h tools/tetcp.asm
 python3 tools/cpmfs.py disks/a.img put TET80.COM TET80.COM
+
+# Or Rogue on the machine itself (ROG80)
+python3 tools/asm80.py -o ROG80.COM --origin 0100h tools/rogcp.asm
+python3 tools/cpmfs.py disks/a.img put ROG80.COM ROG80.COM
 ```
 
 cc80 (`tools/cc80.py`) compiles a C subset (int/char/void, pointers, 1-D
@@ -191,6 +199,21 @@ Battery: `python3 tests/tet_bare.py` (34 cases, bare-8080 harness
 with a byte-exact Python twin, a planner that scripts a line clear,
 and a game-over soak; also in run_all as test_tet).
 
+ROG80.COM (`tools/rogcp.asm`) is a Rogue clone resident on CP/M 2.2
+(phase 0/1 of a Rogue 5.x-fidelity port): a 78x21 dungeon of up to
+nine rooms in a 3x3 slot grid with deterministic level generation
+(the core-spec PRNG, seed from the command tail: `A> ROG80 1234`,
+default 1), L-shaped corridors with doors, stairs, gold piles, and
+8-way movement (h j k l y u b n, ANSI arrows; `.` / SPACE / s rest,
+Q quits). Walking onto gold picks it up. Status line:
+F:depth H:hp/max S:str G:gold L:level. The original Rogue (AI
+Design, 1980s C/UNIX) is the semantic reference only, per the
+project's clean-room doctrine (see LICENSES/README.md); design and
+deviations: docs/11-rog80-cpm-spec.md.
+Battery: `python3 tests/rogue_bare.py` (17 cases, bare-8080 harness
+with a byte-exact Python twin of the PRNG, map generator, movement
+and gold; also in run_all as test_rog).
+
 Battery: `python3 tests/pascalcpm_bare.py` (bare-8080 harness, 22
 programs, incl. a sieve of Eratosthenes).
 
@@ -219,13 +242,15 @@ them locally with the commands above.
 - tools/vicp.asm — VI80.COM: CP/M-resident vi-flavoured modal editor (via asm80)
 - tools/adventcp.asm — ADVENT80.COM: CP/M-resident Colossal Cave game (via asm80)
 - tools/tetcp.asm — TET80.COM: CP/M-resident Tetris game (via asm80)
+- tools/rogcp.asm — ROG80.COM: CP/M-resident Rogue clone (via asm80)
 - tools/build.py — assemble CCP/BDOS/BIOS into the system image
 - tools/cpmfs.py — host-side CP/M filesystem (put/get/dir on images)
 - forth/synton80.asm — SYNTON 80 Forth interpreter source
 - tests/ — suites; python3 tests/run_all.py (incl. tests/cc80/*.c, forth_*)
 - docs/ — specs (02-spec.md, 03-cc80-spec.md, 04-synton80-spec.md,
   05-cc80-cpm-spec.md, 06-pas80-cpm-spec.md, 07-nano80-cpm-spec.md,
-  08-vi80-cpm-spec.md, 09-advent80-cpm-spec.md, 10-tet80-cpm-spec.md)
+  08-vi80-cpm-spec.md, 09-advent80-cpm-spec.md, 10-tet80-cpm-spec.md,
+  11-rog80-cpm-spec.md)
 - assets/ — DRI sources (Lineo licence), our BIOS, built system image
 
 ## Licence
