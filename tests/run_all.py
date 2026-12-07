@@ -291,6 +291,22 @@ def test_basic(t):
         t.true("basic %s output" % name, want in out)
 
 
+def test_pascal(t):
+    """PAS80.COM: CP/M-resident Pascal compiler battery."""
+    sys.path.insert(0, HERE)
+    from pascalcpm_bare import (build_pas80_com, compile_program, run_program,
+                                PROGRAMS)
+    img = build_pas80_com()
+    for name, (want, keys) in sorted(PROGRAMS.items()):
+        src = os.path.join("tests", "pascal", name + ".pas")
+        with open(src, "rb") as f:
+            source = f.read()
+        com = compile_program(img, name.upper()[:8] + ".PAS", source)
+        t.true("pascal %s compiled" % name, len(com) > 0)
+        out = run_program(com, keys)
+        t.eq("pascal %s output" % name, out, want)
+
+
 def test_forth(t):
     sys.path.insert(0, HERE)
     from forth_bare import ForthHarness, BATTERY

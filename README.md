@@ -18,13 +18,17 @@ rebuilt and green on all 10 test programs. BAS80.COM, a GW-BASIC-flavoured
 BASIC interpreter resident on CP/M (16-bit signed integer arithmetic, string
 vars, 1-D integer arrays, FOR/NEXT, GOSUB/RETURN, SAVE/LOAD), is green on all
 29 battery cases (`python3 tests/basic_bare.py`, also in run_all as
-test_basic). Milestone M7 (STAT, PIP, polish) open.
+test_basic). PAS80.COM, an FPC-flavoured Pascal compiler resident on CP/M
+(signed 16-bit integers, 1-D arrays, for/while/repeat, procedures and
+functions with `Result`, direct .COM emission), is green on all 22 battery
+cases (`python3 tests/pascalcpm_bare.py`, also in run_all as test_pascal).
+Milestone M7 (STAT, PIP, polish) open.
 
 ## Writing software for the workstation
 
-Five routes: assembly with our own cross-assembler, C with cc80, C on the
-machine itself with CC80.COM, BASIC on the machine itself with BAS80.COM, or
-Forth with SYNTON 80:
+Six routes: assembly with our own cross-assembler, C with cc80, C on the
+machine itself with CC80.COM, BASIC on the machine itself with BAS80.COM,
+Pascal on the machine itself with PAS80.COM, or Forth with SYNTON 80:
 
 ```sh
 # Forth (SYNTON M3 port, see docs/04-synton80-spec.md)
@@ -42,6 +46,10 @@ python3 tools/asm80.py -o hello.com --origin 0100h hello.asm
 # BASIC on the machine itself (BAS80)
 python3 tools/asm80.py -o BAS80.COM --origin 0100h tools/basiccpm.asm
 python3 tools/cpmfs.py disks/a.img put BAS80.COM BAS80.COM
+
+# Pascal on the machine itself (PAS80)
+python3 tools/asm80.py -o PAS80.COM --origin 0100h tools/pascalcpm.asm
+python3 tools/cpmfs.py disks/a.img put PAS80.COM PAS80.COM
 ```
 
 cc80 (`tools/cc80.py`) compiles a C subset (int/char/void, pointers, 1-D
@@ -74,6 +82,22 @@ CCP prompt run FORTH, define words interactively, and leave with BYE
 (warm boot back to `A>`). Design, deviations and milestones:
 docs/04-synton80-spec.md.
 
+PAS80.COM (`tools/pascalcpm.asm` + runtime `tools/pascalrt.asm`, blob
+stamped by `tools/pascalgen.py`) is a Free-Pascal-flavoured Pascal
+compiler resident on CP/M: it reads a `.PAS` source file, compiles it in
+one pass straight to machine code (no assembler step), links against a
+built-in runtime blob and writes a ready-to-run `.COM`, all under CCP.
+Integer-only (16-bit signed), with `Result`-style function returns.
+At the `A>` prompt:
+
+```
+A> PAS80 SIEVE.PAS     (writes SIEVE.COM; runs like any other program)
+```
+
+Design, ABI and FPC deviations: docs/06-pas80-cpm-spec.md.
+Battery: `python3 tests/pascalcpm_bare.py` (bare-8080 harness, 22
+programs, incl. a sieve of Eratosthenes).
+
 ## Quick start
 ```sh
 python3 tools/build.py          # assemble CCP+BDOS+BIOS -> assets/cpm_sys.bin
@@ -92,12 +116,15 @@ them locally with the commands above.
 - tools/cc80cpm.asm — CC80.COM: CP/M-resident C compiler (assembles via asm80)
 - tools/cc80rt.asm — CC80 runtime library source (blob, stamped by cc80gen)
 - tools/cc80gen.py — stamps the runtime blob into cc80cpm.asm and builds CC80.COM
+- tools/pascalcpm.asm — PAS80.COM: CP/M-resident Pascal compiler (via asm80)
+- tools/pascalrt.asm — PAS80 runtime blob source (stamped by pascalgen)
+- tools/pascalgen.py — stamps the runtime blob into pascalcpm.asm
 - tools/build.py — assemble CCP/BDOS/BIOS into the system image
 - tools/cpmfs.py — host-side CP/M filesystem (put/get/dir on images)
 - forth/synton80.asm — SYNTON 80 Forth interpreter source
 - tests/ — suites; python3 tests/run_all.py (incl. tests/cc80/*.c, forth_*)
 - docs/ — specs (02-spec.md, 03-cc80-spec.md, 04-synton80-spec.md,
-  05-cc80-cpm-spec.md)
+  05-cc80-cpm-spec.md, 06-pas80-cpm-spec.md)
 - assets/ — DRI sources (Lineo licence), our BIOS, built system image
 
 ## Licence
