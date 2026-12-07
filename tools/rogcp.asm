@@ -42,6 +42,14 @@
 ; to MAXHP), hunger warnings at HUNG 100/50, and the status line gains
 ; E:exp. Traps spawn last in the PRNG stream (after items).
 ;
+; Phase 6 (amulet + win): at depth 26 the stairs are replaced by the
+; amulet of Yendor (item type 19, kind 8, glyph '"'): "if depth == 26:
+; place AMULET" (core-spec 2). '<' ascends from the stairs: DEPTH-1,
+; GENMAP, "welcome to level N", no monster turn. From depth 1, '<'
+; with the amulet in the pack WINS: "you escaped with the amulet of
+; yendor", frame, one key, warm boot (DFLG = 2 via DDEATH); without
+; it: "there is nothing up there" (no turn).
+;
 ; Assemble: python3 tools/asm80.py -o ROG80.COM --origin 0100h tools/rogcp.asm
 ; Run:      A> ROG80 1234        (decimal seed, default 1)
 ; ===========================================================================
@@ -244,6 +252,8 @@ DISPATCH:
 	jz	DREST
 	cpi	'>'			; descend: Phase 4
 	jz	DDESCEND
+	cpi	'<'
+	jz	DASCEND
 	cpi	'i'
 	jz	DINV
 	cpi	'w'
@@ -356,19 +366,73 @@ DDESCEND:
 	inr	a
 	sta	DEPTH
 	call	GENMAP		; new level; keeps HP/STRC/GOLDL/INVT/WPN/ARMR
+	call	WELC
+	ret
+
+; WELC: "welcome to level " + DEPTH in decimal, appended to MSG.
+WELC:
 	lxi	d,M_WELC2
 	call	SETMSG
 	lxi	h,MSG
-DDSC1:	mov	a,m
+WELC1:	mov	a,m
 	cpi	'$'
-	jz	DDSC2
+	jz	WELC2
 	inx	h
-	jmp	DDSC1
-DDSC2:	lda	DEPTH
+	jmp	WELC1
+WELC2:	lda	DEPTH
 	mov	c,a
 	mvi	b,0
 	call	PR16B		; append the level number
 	mvi	m,'$'
+	ret
+
+; DASCEND: '<' - ascend if standing on the stairs (terrain 5).
+; From depth 1: WIN iff the amulet of Yendor is in the pack (DFLG=2,
+; the DDEATH path renders the frame and waits for one key); without
+; it: "there is nothing up there", no turn. Deeper: DEPTH-1, GENMAP,
+; welcome message, no monster turn (like descending).
+DASCEND:
+	lda	PX
+	sta	X1
+	lda	PY
+	sta	Y1
+	call	TERXY		; A = terrain at (PX,PY)
+	cpi	5
+	jnz	DNOSTAIRS	; not on the stairs
+	lda	DEPTH
+	cpi	1
+	jnz	DAS2
+	call	HASAMU
+	ora	a
+	jz	DAS3
+	lxi	d,M_WIN		; carrying the amulet: victory
+	call	SETMSG
+	mvi	a,2
+	sta	DFLG
+	ret
+DAS3:	lxi	d,M_NOWUP
+	call	SETMSG
+	ret
+DAS2:	lda	DEPTH
+	dcr	a
+	sta	DEPTH
+	call	GENMAP
+	call	WELC
+	ret
+
+; HASAMU: A = 1 if the pack holds the amulet (item type 19).
+HASAMU:
+	lxi	h,INVT
+	mvi	b,8
+HA1:	mov	a,m
+	cpi	19
+	jz	HA2
+	inx	h
+	dcr	b
+	jnz	HA1
+	xra	a
+	ret
+HA2:	mvi	a,1
 	ret
 
 ; DREST: '.' / SPACE / s - pass a turn (monsters move).
@@ -447,6 +511,19 @@ GMR:	mvi	m,0
 	inx	h
 	dcr	b
 	jnz	GMR
+; Phase 6: ITMT is cleared BEFORE GMST so the depth-26 amulet write
+; (which happens in GMST, before item spawns) sees free slots. The
+; pack/wpn/armr are NOT touched: they persist across levels.
+	lxi	h,ITMT
+	mvi	b,6
+ITIN1:	mvi	m,0
+	inx	h
+	mvi	m,255
+	inx	h
+	mvi	m,0
+	inx	h
+	dcr	b
+	jnz	ITIN1
 	xra	a
 	sta	RNUM
 	mvi	a,0FFh
@@ -627,7 +704,46 @@ GMS0:	xra	a
 GMS1:	call	KROOM			; T3 = slot of that room
 	call	PIR			; X1,Y1 = interior cell
 	call	MADDR
-	mvi	m,5			; stairs
+	lda	DEPTH
+	cpi	26
+	jnz	GMSN
+; Phase 6: depth 26 - the amulet of Yendor lies here, no stairs.
+; ITMT rows are (type,x,y): x is at +1 (the phase-5 lesson). Store
+; the amulet (type 19) in the first free slot - all are free here
+; (ITMT was cleared in the GENMAP head, items spawn later).
+	xra	a
+	sta	SCR3
+GMA1:	lda	SCR3
+	cpi	6
+	jnc	GMSX			; no free slot: skip (cannot happen)
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,ITMT
+	dad	d
+	dad	d
+	dad	d
+	inx	h			; -> x byte
+	mov	a,m
+	cpi	255
+	jz	GMA2
+	lda	SCR3
+	inr	a
+	sta	SCR3
+	jmp	GMA1
+GMA2:	dcx	h			; back to the type byte (x is at +1!)
+				; NOTE: dcr h would decrement H only (016Fh
+				; -> 006Fh), not the pair - dcx h steps back 1
+	mvi	m,19			; type = amulet of Yendor
+	inx	h
+	lda	X1
+	mov	m,a			; x
+	inx	h
+	lda	Y1
+	mov	m,a			; y
+	jmp	GMSX
+GMSN:	mvi	m,5			; stairs
+GMSX:
 	; gold: n = 4+RAND(5) piles
 	lxi	b,5
 	call	RANDN
@@ -832,20 +948,11 @@ GMMOK:	pop	h		; entry ptr
 	mov	m,a		; y
 	jmp	GMMP		; next monster
 GMMX:
-; Phase 3 init: mark all floor item slots empty (pack/wpn/armr are NOT
-; touched here: they persist across descents and are initialised at boot)
+; ITMT itself is cleared in the GENMAP head now (the Phase 6 amulet
+; write in GMST needs free slots); pack/wpn/armr persist (boot init).
+; Sleeping monsters are gone with the old level.
 	xra	a
 	sta	SLP			; sleeping monsters are gone with the old level
-	lxi	h,ITMT
-	mvi	b,6
-ITIN1:	mvi	m,0
-	inx	h
-	mvi	m,255
-	inx	h
-	mvi	m,0
-	inx	h
-	dcr	b
-	jnz	ITIN1
 ; Phase 5: mark all trap slots empty (per level)
 	lxi	h,TRAPT
 	mvi	b,8
@@ -1877,7 +1984,15 @@ GLI1:	lda	SCR4
 	jz	GLIW
 	cpi	6
 	jz	GLIR
-	mvi	a,'%'		; kind 7: food
+	cpi	7
+	jz	GLIF
+	cpi	8
+	jz	GLIA
+	mvi	a,'%'		; default: food
+	jmp	GLX
+GLIF:	mvi	a,'%'		; kind 7: food
+	jmp	GLX
+GLIA:	mvi	a,'"'		; kind 8: amulet
 	jmp	GLX
 GLI3:	mvi	a,'['
 	jmp	GLX
@@ -3489,6 +3604,8 @@ M_DART:	db	"a dart hits you",0
 M_TRAPDOOR:	db	"you fell through a trap door",0
 M_HUNGRY:	db	"you are starting to feel hungry",0
 M_WEAK:	db	"you feel weak with hunger",0
+M_NOWUP:	db	"there is nothing up there",0
+M_WIN:	db	"you escaped with the amulet of yendor",0
 
 ; Item table: [kind,a,b,0] x 12; kind 1 weapon (a hit, b dmg bonus),
 ; 2 armour (a ac), 3 potion (a code: 1 heal, 2 extra heal, 3 strength)
@@ -3511,9 +3628,11 @@ ITAB:	db	1,0,1,0		; mace
 	db	6,1,0,0		; ring of protection
 	db	6,2,0,0		; ring of strength
 	db	7,1,0,0		; food ration
+	db	8,0,0,0		; amulet of yendor (Phase 6, only at depth 26)
 ITN:	dw	I_MAC,I_LSW,I_2SW,I_LEA,I_RIN,I_SCA,I_CHA,I_BAN,I_PLA
 	dw	I_PHE,I_PXH,I_PST
 	dw	I_SCT,I_SCS,I_WDR,I_WFI,I_RPR,I_RST,I_FOO
+	dw	I_AMU
 I_MAC:	db	"mace",0
 I_LSW:	db	"long sword",0
 I_2SW:	db	"two-handed sword",0
@@ -3533,6 +3652,7 @@ I_WFI:	db	"wand of fire bolts",0
 I_RPR:	db	"ring of protection",0
 I_RST:	db	"ring of strength",0
 I_FOO:	db	"food ration",0
+I_AMU:	db	"amulet of yendor",0
 
 ; Monster table: [dmin,dmax,hp,arm,hit,dmg,exp,special] x 26, types a..z
 MTAB:	db	4,7,8,13,1,3,4,0		; a aquator

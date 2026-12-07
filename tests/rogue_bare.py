@@ -93,6 +93,7 @@ ITAB = [
     (5, 1, 0), (5, 2, 0),                         # drain life, fire bolts
     (6, 1, 0), (6, 2, 0),                         # protection, strength rings
     (7, 1, 0),                                    # food ration
+    (8, 0, 0),                                    # amulet of yendor (Phase 6)
 ]
 INAMES = ["mace", "long sword", "two-handed sword",
           "leather armour", "ring mail", "scale mail",
@@ -102,14 +103,14 @@ INAMES = ["mace", "long sword", "two-handed sword",
           "scroll of teleportation", "scroll of sleep",
           "wand of drain life", "wand of fire bolts",
           "ring of protection", "ring of strength",
-          "food ration"]
-GLYPH = {1: ")", 2: "[", 3: "!", 4: "?", 5: "/", 6: "=", 7: "%"}
+          "food ration", "amulet of yendor"]
+GLYPH = {1: ")", 2: "[", 3: "!", 4: "?", 5: "/", 6: "=", 7: "%", 8: "\""}
 
 
 class Twin:
-    def __init__(self, seed=1):
+    def __init__(self, seed=1, depth=1):
         self.seed = seed & 0xFFFF
-        self.depth = 1
+        self.depth = depth
         self.px = self.py = 0
         self.hp = 12
         self.maxhp = 12
@@ -226,14 +227,21 @@ class Twin:
             if s + 3 <= 8 and (s + 3) in self.slot_rooms:
                 link_v(s, s + 3)
 
-        # stairs
+        # stairs (Phase 6: at depth 26 the amulet of Yendor lies here
+        # instead - first free floor slot, rogcp.asm GMS1/GMA1 block)
         rooms = sorted(self.slot_rooms)
         if len(rooms) > 1:
             kth = 1 + self.rand(len(rooms) - 1)
         else:
             kth = 0
         self._cell_in(rooms[kth])
-        self.map[self.py_][self.px_] = 5
+        if self.depth == 26:
+            slot = next((i for i, s in enumerate(self.items)
+                         if s is None), None)
+            if slot is not None:
+                self.items[slot] = [19, self.px_, self.py_]
+        else:
+            self.map[self.py_][self.px_] = 5
 
         # gold
         n = 4 + self.rand(5)
@@ -449,6 +457,30 @@ class Twin:
                 self.slp = 0                     # GMMX resets SLP
                 self.genmap()                    # PRNG stream continues
                 self.msg = "welcome to level %d" % self.depth
+            else:
+                self.msg = "you see no stairs here"
+            return True
+        if k == "<":                     # Phase 6: ascend (DASCEND)
+            if self.map[self.py][self.px] == 5:   # on the stairs
+                if self.depth == 1:
+                    if 19 in [t for t in self.pack if t is not None]:
+                        # escaped with the amulet: win (DFLG=2, DDEATH)
+                        self.msg = ("you escaped with the amulet "
+                                    "of yendor")
+                        self.dead = True
+                    else:
+                        self.msg = "there is nothing up there"
+                else:
+                    self.depth -= 1
+                    self.map = [[0] * MW for _ in range(MH)]
+                    self.slot_rooms = {}
+                    self.goldt = []
+                    self.mon = []
+                    self.items = [None] * 6
+                    self.traps = []
+                    self.slp = 0
+                    self.genmap()                # PRNG stream continues
+                    self.msg = "welcome to level %d" % self.depth
             else:
                 self.msg = "you see no stairs here"
             return True
@@ -1357,16 +1389,17 @@ class RogueBare(unittest.TestCase):
         self.assert_frame_matches(text, tw2, msg="inventory dismiss")
 
     @staticmethod
-    def plan_stairs(seed, max_keys=80):
-        """BFS walk to the stairs cell and descend."""
+    def plan_stairs(seed, max_keys=80, depth=1, lvl=1):
+        """BFS walk to the stairs cell and descend (from `depth`)."""
         from collections import deque
-        tw = Twin(seed)
+        tw = Twin(seed, depth)
+        tw.lvl = lvl
         inv = {v: k for k, v in Twin.KEYS.items()}
         keys = []
         for _ in range(max_keys):
             if tw.dead:
                 return None, None, None
-            if tw.depth != 1:
+            if tw.depth != depth:
                 return None, None, None   # fell through a trap door
             if tw.map[tw.py][tw.px] == 5:
                 keys.append(">")
@@ -1850,6 +1883,262 @@ class RogueBare(unittest.TestCase):
         lo, hi = bus.mem[0x0103], bus.mem[0x0104]   # SEED cells
         self.assertEqual(tw.seed, lo | (hi << 8),
                          "PRNG consumption differs between game and twin")
+
+    # ------------------------------------------------------ Phase 6: amulet
+
+    @staticmethod
+    def plan_amulet(seeds=40, max_keys=80, lvl=20):
+        """On the depth-26 boot level, BFS walk to the amulet of Yendor
+        (floor item type 19) and pick it up. The twin plans with LVL
+        poked (monsters at depth 26 are deadly; the run pokes it too)."""
+        from collections import deque
+        inv = {v: k for k, v in Twin.KEYS.items()}
+        for seed in range(1, seeds + 1):
+            tw = Twin(seed, 26)
+            tw.lvl = lvl
+            keys = []
+            ok = False
+            for _ in range(max_keys):
+                if tw.dead or tw.depth != 26:
+                    break
+                if 19 in [t for t in tw.pack if t is not None]:
+                    ok = True
+                    break
+                cells = [(s[1], s[2]) for s in tw.items
+                         if s is not None and s[0] == 19]
+                if not cells:
+                    break
+                start = (tw.px, tw.py)
+                blocked = ({(m[2], m[3]) for m in tw.mon if m[1] > 0}
+                           | {(tr[0], tr[1]) for tr in tw.traps
+                              if tr[2] == 2})
+                prev = {start: None}
+                q = deque([start])
+                goal = None
+                while q and goal is None:
+                    cur = q.popleft()
+                    for d in ((1, 0), (-1, 0), (0, 1), (0, -1),
+                              (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                        c = (cur[0] + d[0], cur[1] + d[1])
+                        if (c in prev
+                                or not (0 <= c[0] < MW and 0 <= c[1] < MH)
+                                or tw.map[c[1]][c[0]] in (0, 2)
+                                or c in blocked):
+                            continue
+                        prev[c] = cur
+                        if c in cells:
+                            goal = c
+                            break
+                        q.append(c)
+                if goal is None:
+                    break
+                path = []
+                c = goal
+                while prev[c] is not None:
+                    path.append(c)
+                    c = prev[c]
+                nxt = path[-1]
+                key = inv[(nxt[0] - tw.px, nxt[1] - tw.py)]
+                keys.append(key)
+                tw.apply(key)
+            if ok:
+                return keys, tw, seed
+        return None, None, None
+
+    @staticmethod
+    def _stairs_step(tw, keys):
+        """One BFS step toward the stairs; True when standing on them."""
+        from collections import deque
+        if tw.map[tw.py][tw.px] == 5:
+            return True
+        inv = {v: k for k, v in Twin.KEYS.items()}
+        start = (tw.px, tw.py)
+        blocked = ({(m[2], m[3]) for m in tw.mon if m[1] > 0}
+                   | {(tr[0], tr[1]) for tr in tw.traps if tr[2] == 2})
+        prev = {start: None}
+        q = deque([start])
+        goal = None
+        while q and goal is None:
+            cur = q.popleft()
+            for d in ((1, 0), (-1, 0), (0, 1), (0, -1),
+                      (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                c = (cur[0] + d[0], cur[1] + d[1])
+                if (c in prev
+                        or not (0 <= c[0] < MW and 0 <= c[1] < MH)
+                        or tw.map[c[1]][c[0]] in (0, 2)
+                        or c in blocked):
+                    continue
+                prev[c] = cur
+                if tw.map[c[1]][c[0]] == 5:
+                    goal = c
+                    break
+                q.append(c)
+        if goal is None:
+            return False
+        path = []
+        c = goal
+        while prev[c] is not None:
+            path.append(c)
+            c = prev[c]
+        nxt = path[-1]
+        key = inv[(nxt[0] - tw.px, nxt[1] - tw.py)]
+        keys.append(key)
+        tw.apply(key)
+        return tw.map[tw.py][tw.px] == 5
+
+    @staticmethod
+    def plan_ascend(seeds=25, max_keys=160):
+        """Descend to level 2, then walk to the stairs and ascend with
+        '<'. Returns (keys, twin, seed) ending on depth 1."""
+        for seed in range(1, seeds + 1):
+            tw = Twin(seed)
+            keys = []
+            ok = True
+            for _ in range(max_keys):          # phase 1: to the stairs
+                if tw.dead or tw.depth != 1:
+                    ok = False
+                    break
+                if RogueBare._stairs_step(tw, keys):
+                    break
+            if not ok or tw.dead or tw.depth != 1:
+                continue
+            keys.append(">")
+            tw.apply(">")
+            if tw.dead or tw.depth != 2:
+                continue
+            for _ in range(max_keys):          # phase 2: back to the top
+                if tw.dead or tw.depth != 2:
+                    ok = False
+                    break
+                if RogueBare._stairs_step(tw, keys):
+                    break
+            if not ok or tw.dead or tw.depth != 2:
+                continue
+            keys.append("<")
+            tw.apply("<")
+            if tw.dead or tw.depth != 1:
+                continue
+            return keys, tw, seed
+        return None, None, None
+
+    @staticmethod
+    def plan_stairs_stay(seeds=40, max_keys=80):
+        """BFS walk to the stairs cell, but do NOT descend."""
+        for seed in range(1, seeds + 1):
+            tw = Twin(seed)
+            keys = []
+            for _ in range(max_keys):
+                if tw.dead or tw.depth != 1:
+                    break
+                if RogueBare._stairs_step(tw, keys):
+                    return keys, tw, seed
+        return None, None, None
+
+    def test_amulet_level(self):
+        """DEPTH poked to 25 at boot: descend '>' -> level 26 carries
+        the amulet instead of stairs; frame + ITMT match the twin."""
+        depth = self._sym("depth")
+        keys, tw, seed = self.plan_stairs(1, depth=25, lvl=20)
+        self.assertIsNotNone(seed, "no stairs walk at depth 25")
+        text, pc, starved, bus = run_game_poked(
+            keys, tail=str(seed),
+            patches={depth: 25, self._sym("lvl"): 20},
+            max_steps=60_000_000)
+        self.assertEqual(tw.depth, 26, "twin must be on level 26")
+        self.assertIn("welcome to level 26", text)
+        self.assertEqual(bus.mem[depth], 26, "DEPTH cell")
+        self.assert_frame_matches(text, tw,
+                                  msg="amulet level seed %d" % seed)
+        # exactly one amulet on the floor, and no stairs anywhere
+        amus = [s for s in tw.items if s is not None and s[0] == 19]
+        self.assertEqual(len(amus), 1, "one amulet at depth 26")
+        self.assertFalse(any(5 in row for row in tw.map),
+                         "no stairs at depth 26")
+        itmt = self._sym("itmt")
+        got = sorted(tuple(bus.mem[itmt + 3 * i:itmt + 3 * i + 3])
+                     for i in range(6) if bus.mem[itmt + 3 * i + 1] != 255)
+        want = sorted(tuple(s) for s in tw.items if s is not None)
+        self.assertEqual(got, want, "ITMT cells vs twin items")
+
+    def test_amulet_pickup(self):
+        """DEPTH poked to 26 at boot: the boot level IS the amulet
+        level. '>' finds no stairs; the amulet walks and packs."""
+        depth = self._sym("depth")
+        keys, tw, seed = self.plan_amulet()
+        self.assertIsNotNone(seed, "no amulet walk in seeds 1..40")
+        script = [">"] + keys
+        tw2 = Twin(seed, 26)
+        tw2.lvl = 20
+        for k in script:
+            tw2.apply(k)
+        text, pc, starved, bus = run_game_poked(
+            script, tail=str(seed),
+            patches={depth: 26, self._sym("lvl"): 20},
+            max_steps=60_000_000)
+        self.assertIn("you see no stairs here", text)
+        self.assertEqual(tw2.depth, 26, "twin still on level 26")
+        self.assertIn(19, [t for t in tw2.pack if t is not None],
+                      "twin must carry the amulet")
+        invt = self._sym("invt")
+        got = [bus.mem[invt + i] for i in range(8)]
+        want = [255 if t is None else t for t in tw2.pack]
+        self.assertEqual(got, want, "INVT cells vs twin pack")
+        self.assert_frame_matches(text, tw2,
+                                  msg="amulet pickup seed %d" % seed)
+
+    def test_win(self):
+        """INVT[0] poked to 19 (the amulet): walk to the stairs at
+        depth 1, '<' -> the win message, DFLG = 2, frame matches."""
+        invt = self._sym("invt")
+        keys, tw, seed = self.plan_stairs_stay()
+        self.assertIsNotNone(seed, "no stairs walk (stay)")
+        script = keys + ["<"]
+        tw2 = Twin(seed)
+        tw2.pack[0] = 19
+        for k in script:
+            tw2.apply(k)
+        self.assertTrue(tw2.dead, "twin must win")
+        self.assertEqual(tw2.msg, "you escaped with the amulet of yendor")
+        text, pc, starved, bus = run_game_poked(
+            script, tail=str(seed), patches={invt: 19},
+            max_steps=60_000_000)
+        self.assertIn("you escaped with the amulet of yendor", text)
+        self.assertEqual(bus.mem[self._sym("dflg")], 2, "win flag")
+        self.assertEqual(bus.mem[invt + 0], 19, "the poked amulet")
+        self.assert_frame_matches(text, tw2, msg="win seed %d" % seed)
+
+    def test_ascend_from_level2(self):
+        """Descend to 2, then '<' on the stairs: back to level 1."""
+        keys, tw, seed = self.plan_ascend()
+        self.assertIsNotNone(seed, "no ascend walk in seeds 1..25")
+        self.assertEqual(tw.depth, 1, "twin must be back on level 1")
+        text, pc, starved, tw2, bus = self.run_and_twin(
+            keys, seed=seed, max_steps=120_000_000)
+        self.assertEqual(tw2.depth, 1, "twin must be on level 1")
+        self.assertIn("welcome to level 1", text)
+        self.assertEqual(bus.mem[self._sym("depth")], 1, "DEPTH cell")
+        self.assert_frame_matches(text, tw2, msg="ascend seed %d" % seed)
+
+    def test_ascend_top_without_amulet(self):
+        """'<' on the stairs at depth 1 without the amulet: turned
+        away, no level change, game continues."""
+        keys, tw, seed = self.plan_stairs_stay()
+        self.assertIsNotNone(seed, "no stairs walk (stay)")
+        script = keys + ["<", "."]
+        text, pc, starved, tw2, bus = self.run_and_twin(
+            script, seed=seed, max_steps=60_000_000)
+        self.assertIn("there is nothing up there", text)
+        self.assertEqual(tw2.depth, 1, "still on level 1")
+        self.assertFalse(tw2.dead)
+        self.assertEqual(bus.mem[self._sym("depth")], 1, "DEPTH cell")
+        self.assert_frame_matches(text, tw2, msg="top seed %d" % seed)
+
+    def test_ascend_off_stairs(self):
+        """'<' with no stairs underfoot: the no-stairs message."""
+        text, pc, starved, tw, bus = self.run_and_twin(["<"], seed=1)
+        self.assertEqual(tw.msg, "you see no stairs here")
+        self.assertEqual(tw.depth, 1)
+        self.assert_frame_matches(text, tw, msg="off-stairs")
 
 
 if __name__ == "__main__":
