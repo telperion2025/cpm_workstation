@@ -7,12 +7,12 @@ architecture conventions of the project's other resident tools
 2, 9 and 6), no file access while playing, ANSI/Tier-2 console
 escapes for the full-screen playfield, warm boot to `A>` on QUIT.
 
-This covers phases 0/1/2/3 of an Option A port (close Rogue 5.x
+This covers phases 0-4 of an Option A port (close Rogue 5.x
 clone, full tables) per the ROGUE project's core-spec: deterministic
 level generation, movement, gold, monsters, chase AI, melee combat,
-experience/levels, the death screen and items (weapons, armour,
-potions, pack/inventory) are in; stairs descent, scrolls/wands/rings,
-food and the amulet come in later phases.
+experience/levels, the death screen, items (weapons, armour,
+potions, pack/inventory) and stairs descent with depth scaling are
+in; scrolls/wands/rings, food and the amulet come in later phases.
 
 ## Licensing: Rogue as semantic reference only
 
@@ -53,7 +53,9 @@ L:1` (floor/depth, hp, strength, gold, level).
 - **q** — quaff the first potion in the pack (heal 1+RAND(8), extra
   heal 1+RAND(16) and MAXHP+1, or strength STRC+1; a turn; none ->
   "you have no potion", no turn)
-- **>** — descend (phase 4; prints "you see no stairs here" for now)
+- **>** — descend when standing on the stairs `>` (DEPTH+1, the
+  level regenerates from the continuing PRNG stream, "welcome to
+  level N"; prints "you see no stairs here" otherwise)
 - **Q** — quit back to `A>` ("Thanks for playing ROG80.")
 
 Movement into void or wall is blocked and consumes nothing (no
@@ -106,6 +108,18 @@ Wield/wear are deliberately "auto best" commands (no letter
 prompts) — a documented deviation from Rogue 5.x; interactive
 item selection is deferred to a later polish phase.
 
+## Descent and depth scaling (phase 4)
+
+'>' checks the terrain under the player: on the stairs (code 5)
+DEPTH is incremented and GENMAP rebuilds the whole level from the
+continuing PRNG stream. HP/MAXHP/STRC/LVL/EXPL, carried gold, the
+pack (INVT), the wielded weapon and the worn armour all persist
+across the descent; the floor item slots are reinitialised. No
+monster turn is consumed: the new level starts fresh. The status
+line's F: shows the depth, and the 26-entry monster table already
+scales spawns by depth (dmin..dmax), so deeper levels roll deeper
+monsters with no further changes.
+
 ## Level generation (deterministic)
 
 Terrain codes: 0 void, 1 floor `.`, 2 wall `#`, 3 corridor `#,
@@ -140,17 +154,19 @@ E=0FFh polls and the VI80 lone-ESC pushback idiom for arrows.
 ## Tests
 
 `python3 tests/rogue_bare.py` (also in run_all as test_rog): a
-bare-8080 battery of 26 cases that runs the real image on the
+bare-8080 battery of 28 cases that runs the real image on the
 project's 8080 core with a BDOS stub. It includes a byte-exact
 Python "twin" of the PRNG, map generator, movement, gold, all
 phase-2 monster mechanics (spawn table, chase/wander AI, melee,
 steal/drain specials, experience and levels, death) and the
 phase-3 item mechanics (spawn/pickup, pack, wield/wear/quaff,
-inventory, weapon/armour combat effects), compared
+inventory, weapon/armour combat effects, descent), compared
 frame-by-frame against the rendered output (seeds 1-7), plus
 determinism, seed-from-tail, seed-cell vs twin, movement/arrow/
 uppercase tests, monster-cell vs twin spawn checks, a greedy
 gold-walk planner (seeds 1-12), a BFS monster-hunt combat script,
 a BFS loot-walk planner with wield/wear/quaff/inventory scripts,
+a BFS stairs-walk descent script plus a loot-then-descend script
+that proves the pack survives the descent,
 a fastest-death search across 400 seeds, rest keys, no-stairs
 message and warm-boot checks.
