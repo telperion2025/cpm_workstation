@@ -41,9 +41,11 @@ combat, experience and levels, steal/drain/randwalk specials, death
 screen, weapons/armour/potions/scrolls/wands/rings/food with pack,
 inventory, wield/wear/quaff/read/zap/put-on/eat and pickup, hunger
 with fainting and famine damage, stairs descent with depth scaling
-and a persisting pack/wielded/worn across levels, turn-based play),
+and a persisting pack/wielded/worn across levels, hidden traps
+(darts and trap doors, discovered traps show '^'), hp regeneration,
+hunger warnings and an E:exp status readout, turn-based play),
 is green on all
-36 battery cases
+41 battery cases
 (`python3 tests/rogue_bare.py`, also in run_all as test_rog).
 Milestone M7 (STAT, PIP, polish) open.
 
@@ -207,7 +209,7 @@ with a byte-exact Python twin, a planner that scripts a line clear,
 and a game-over soak; also in run_all as test_tet).
 
 ROG80.COM (`tools/rogcp.asm`) is a Rogue clone resident on CP/M 2.2
-(phases 0-4 + 3b of a Rogue 5.x-fidelity port): a 78x21 dungeon of up to
+(phases 0-4 + 3b + 5 of a Rogue 5.x-fidelity port): a 78x21 dungeon of up to
 nine rooms in a 3x3 slot grid with deterministic level generation
 (the core-spec PRNG, seed from the command tail: `A> ROG80 1234`,
 default 1), L-shaped corridors with doors, stairs, gold piles, and
@@ -218,15 +220,19 @@ stairs descends a level). Walking onto gold or an item picks it up:
 weapons ')', armour '[', potions '!', scrolls '?', wands '/',
 rings '=' and food '%' lie on the floor; descending
 keeps hp, stats, gold, pack, weapon and armour. Hunger ticks every
-turn (eat to restore); a drained hunger counter drains hp, faints
-and finally kills. Status line:
-F:depth H:hp/max S:str G:gold L:level. The original Rogue (AI
+turn (eat to restore; warnings at hungry/weak, then fainting,
+famine damage and death). The player regenerates 1 hp every fourth
+turn up to maximum. Hidden traps spawn per level: stepping on a
+dart trap costs 1+RAND(6) hp, a trap door drops the player a level
+(discovered traps render '^'). Status line:
+F:depth H:hp/max S:str G:gold L:level E:exp. The original Rogue (AI
 Design, 1980s C/UNIX) is the semantic reference only, per the
 project's clean-room doctrine (see LICENSES/README.md); design and
 deviations: docs/11-rog80-cpm-spec.md.
-Battery: `python3 tests/rogue_bare.py` (36 cases, bare-8080 harness
+Battery: `python3 tests/rogue_bare.py` (41 cases, bare-8080 harness
 with a byte-exact Python twin of the PRNG, map generator, movement,
-gold, monsters, items, scrolls/wands/rings, hunger and descent;
+gold, monsters, items, scrolls/wands/rings, hunger, traps,
+regeneration and descent;
 also in run_all as test_rog).
 
 Battery: `python3 tests/pascalcpm_bare.py` (bare-8080 harness, 22

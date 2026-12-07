@@ -12,7 +12,9 @@ clone, full tables) per the ROGUE project's core-spec: deterministic
 level generation, movement, gold, monsters, chase AI, melee combat,
 experience/levels, the death screen, items (weapons, armour,
 potions, scrolls, wands, rings, food, pack/inventory), hunger with
-fainting/famine, and stairs descent with depth scaling are in;
+fainting/famine, stairs descent with depth scaling, and the phase-5
+polish (hidden traps, hp regeneration, hunger warnings, an E:exp
+status readout) are in;
 the amulet of Yendor and a win condition come in later phases.
 
 ## Licensing: Rogue as semantic reference only
@@ -40,7 +42,7 @@ A> ROG80 1234
 The optional decimal argument seeds the level generator (default
 1). The screen is a 78x21 playfield (screen rows 2-22), a message
 line at row 1 and a status line at row 24: `F:1 H:12/12 S:16 G:0
-L:1` (floor/depth, hp, strength, gold, level).
+L:1 E:0` (floor/depth, hp, strength, gold, level, experience).
 
 ## Command set
 
@@ -143,6 +145,25 @@ protection +1 to the monster hit threshold, strength +2 to the
 player damage base. Reading a teleport scroll rescatters the
 player to a random room cell free of living monsters.
 
+## Traps, regeneration and hunger warnings (phase 5)
+
+Each level hides 1+RAND(2) traps (spawned last in the PRNG stream,
+after items; first free of eight TRAPT slots, cell like the item
+spawn, redrawn while it lands on the player): type 1 dart, type 2
+trap door. Traps are invisible until sprung; a sprung trap renders
+'^' (glyph priority: player, monsters, items, gold, traps, terrain).
+Stepping on a trap cell (after gold/item pickup, before the monster
+turn) fires it: a dart costs 1+RAND(6) hp ("a dart hits you"; death
+at hp 0 via the usual death flag), a trap door drops the player one
+level (DEPTH+1 + full regeneration, "you fell through a trap door",
+no monster turn, exactly like descending). Traps stay armed.
+
+The MTURN head now also regenerates: every fourth turn (TURN
+counter) the player heals 1 hp up to MAXHP (never while dead), and
+the hunger tick prints "you are starting to feel hungry" when HUNG
+reaches 100 and "you feel weak with hunger" at 50 (both may be
+overwritten by later monster actions in the same turn, as usual).
+
 Wield/wear are deliberately "auto best" commands (no letter
 prompts) — a documented deviation from Rogue 5.x; interactive
 item selection is deferred to a later polish phase.
@@ -186,7 +207,8 @@ LAX/LBX/LAY/LBY, VCX/HLY, RX/RY/RW/RH), SCR3/SCR4, GNUM, GOLDT
 (10 piles x 3 bytes, 255 = removed), WPN/ARMR, ITMT (6 item
 slots x 3 bytes, 255 = removed), INVT (8 pack bytes, 255 = empty),
 RING (worn ring, 255 bare), SLP (sleep counter), HUNG (hunger,
-boot 200), WAUX (8 wand-charge bytes, 255 = none),
+boot 200), WAUX (8 wand-charge bytes, 255 = none), TURN (regen
+counter), TRAPT (8 traps x (x,y,type,found), x = 255 absent),
 ROOMT (9 rooms x 5 bytes),
 print scratch, MSG (40), LB (112) and MAP (1638 = 21x78). Console
 output is BDOS 2/9 with ESC sequences; input is BDOS 6 with
@@ -195,7 +217,7 @@ E=0FFh polls and the VI80 lone-ESC pushback idiom for arrows.
 ## Tests
 
 `python3 tests/rogue_bare.py` (also in run_all as test_rog): a
-bare-8080 battery of 36 cases that runs the real image on the
+bare-8080 battery of 41 cases that runs the real image on the
 project's 8080 core with a BDOS stub. It includes a byte-exact
 Python "twin" of the PRNG, map generator, movement, gold, all
 phase-2 monster mechanics (spawn table, chase/wander AI, melee,
@@ -214,4 +236,9 @@ zap/put-on/eat/inventory scripts, a poke-driven level-up check
 a BFS stairs-walk descent script plus a loot-then-descend script
 that proves the pack survives the descent,
 a fastest-death search across 400 seeds, rest keys, no-stairs
-message and warm-boot checks.
+message and warm-boot checks, plus the phase-5 tests: a BFS
+trap-walk planner (darts: damage + discovered '^' + TRAPT cells
+vs twin; trap doors: fall a level, DEPTH cell), a poke-driven
+regeneration check (HP poked to 1, eight rests regen to 3),
+explicit hunger-warning checks (HUNG poked to 101/51) and a
+status-line E:exp check.
