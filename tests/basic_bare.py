@@ -27,7 +27,7 @@ CASES = [
     ("string", b'10 LET A$="HI":PRINT A$;" THERE"\rRUN\rSYSTEM\r', b'HI THERE'),
     ("strlen", b'PRINT LEN("HELLO")\rPRINT ASC("A")\rPRINT VAL("123")\rSYSTEM\r', b'PRINT VAL("123")\r\n 123'),
     ("chrstr", b'PRINT CHR$(66)\rPRINT STR$(42)\rSYSTEM\r', b'PRINT STR$(42)\r\n 42'),
-    ("leftright", b'PRINT LEFT$("ABCDEF",3)\rPRINT RIGHT$("ABCDEF",2)\rPRINT MID$("ABCDEF",3,2)\rSYSTEM\r', b'ABC\rEF\rCD'),
+    ("leftright", b'10 PRINT LEFT$("ABCDEF",3)\r20 PRINT RIGHT$("ABCDEF",2)\r30 PRINT MID$("ABCDEF",3,2)\rRUN\rSYSTEM\r', b'ABC\r\nEF\r\nCD'),
     ("funcs", b'PRINT ABS(-5)\rPRINT SGN(-3)\rPRINT INT(7)\rSYSTEM\r', b'PRINT INT(7)\r\n 7'),
     ("logic", b'PRINT 1 AND 2\rPRINT 0 OR 5\rPRINT NOT 0\rSYSTEM\r', b'PRINT NOT 0\r\n-1'),
     ("relops", b'PRINT 3<4\rPRINT 4<=4\rPRINT 5<>5\rSYSTEM\r', b'PRINT 5<>5\r\n 0'),

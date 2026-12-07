@@ -3245,6 +3245,25 @@ FARGS:				; '(' expr ')' -> HL ptr, B len (string)
 	mov	b,a
 	ret
 
+; FARGS1: '(' string-expr only (no closing ')'; caller handles args + ')')
+FARGS1:
+	call	SKIPSP
+	call	GETA
+	cpi	C_LP
+	jnz	PSYN
+	call	ADV
+	call	PEXPR
+	lda	TYF
+	ora	a
+	jz	PTMI
+	shld	FRET
+	mov	a,b
+	sta	FRET2
+	lhld	FRET
+	lda	FRET2
+	mov	b,a
+	ret
+
 FABS:	call	FARGN
 	mov	a,h
 	ora	a
@@ -3473,7 +3492,7 @@ fstr4:	lhld	FSPTR
 	ret
 
 FLEFT:
-	call	FARGS
+	call	FARGS1
 	shld	ARGP
 	mov	a,b
 	sta	ARGLN
@@ -3510,7 +3529,7 @@ flG:	call	SKIPSP
 	jmp	MAKESUB
 
 FRIGHT:
-	call	FARGS
+	call	FARGS1
 	shld	ARGP
 	mov	a,b
 	sta	ARGLN
@@ -3543,7 +3562,7 @@ frG:	; ARGOF = len - RSLN
 	jmp	flG
 
 FMID:
-	call	FARGS
+	call	FARGS1
 	shld	ARGP
 	mov	a,b
 	sta	ARGLN
@@ -3748,10 +3767,10 @@ FUNTAB:
 	db	4
 	db	"STR$"
 	dw	FSTR
-	db	6
+	db	5
 	db	"LEFT$"
 	dw	FLEFT
-	db	7
+	db	6
 	db	"RIGHT$"
 	dw	FRIGHT
 	db	4
