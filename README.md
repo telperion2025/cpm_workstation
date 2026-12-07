@@ -22,13 +22,18 @@ test_basic). PAS80.COM, an FPC-flavoured Pascal compiler resident on CP/M
 (signed 16-bit integers, 1-D arrays, for/while/repeat, procedures and
 functions with `Result`, direct .COM emission), is green on all 22 battery
 cases (`python3 tests/pascalcpm_bare.py`, also in run_all as test_pascal).
+NANO80.COM, a Nano-flavoured full-screen editor resident on CP/M
+(clean-room 8080 implementation, Tier-2 console escapes, 16 KB text
+buffer, cut/paste, search, save/load), is green on all 20 battery cases
+(`python3 tests/nanocpm_bare.py`, also in run_all as test_nano).
 Milestone M7 (STAT, PIP, polish) open.
 
 ## Writing software for the workstation
 
-Six routes: assembly with our own cross-assembler, C with cc80, C on the
+Seven routes: assembly with our own cross-assembler, C with cc80, C on the
 machine itself with CC80.COM, BASIC on the machine itself with BAS80.COM,
-Pascal on the machine itself with PAS80.COM, or Forth with SYNTON 80:
+Pascal on the machine itself with PAS80.COM, Forth with SYNTON 80, or edit
+text on the machine itself with NANO80:
 
 ```sh
 # Forth (SYNTON M3 port, see docs/04-synton80-spec.md)
@@ -50,6 +55,10 @@ python3 tools/cpmfs.py disks/a.img put BAS80.COM BAS80.COM
 # Pascal on the machine itself (PAS80)
 python3 tools/asm80.py -o PAS80.COM --origin 0100h tools/pascalcpm.asm
 python3 tools/cpmfs.py disks/a.img put PAS80.COM PAS80.COM
+
+# Editing on the machine itself (NANO80)
+python3 tools/asm80.py -o NANO80.COM --origin 0100h tools/nanocpm.asm
+python3 tools/cpmfs.py disks/a.img put NANO80.COM NANO80.COM
 ```
 
 cc80 (`tools/cc80.py`) compiles a C subset (int/char/void, pointers, 1-D
@@ -95,6 +104,21 @@ A> PAS80 SIEVE.PAS     (writes SIEVE.COM; runs like any other program)
 ```
 
 Design, ABI and FPC deviations: docs/06-pas80-cpm-spec.md.
+
+NANO80.COM (`tools/nanocpm.asm`) is a Nano-flavoured full-screen editor
+resident on CP/M 2.2: title bar with file name/line/col, a 21-line text
+window, two shortcut rows and a nano-style status line. Full cursor
+movement (ANSI arrows via BDOS 6 with Tier-2 console escapes, ^F/^B/^N/^P,
+^A/^E, ^Y/^V pages), typing with BS/DEL/TAB, ^D, ^K cut line with
+consecutive-append, ^U paste, ^W case-insensitive forward search with
+wrap, ^O write out (CRLF, ^Z-padded, FCB-parsed name, default .TXT),
+^X exit with a modified-buffer prompt, ^G help, ^C position. Nano itself
+is GPL-3.0+ C/ncurses, so NANO80 is a clean-room 8080 implementation with
+Nano as semantic reference only (see LICENSES/README.md); design and
+deviations: docs/07-nano80-cpm-spec.md.
+Battery: `python3 tests/nanocpm_bare.py` (bare-8080 harness; decodes the
+editor's escape output through the real console and asserts on the
+rendered 80x25 screen).
 Battery: `python3 tests/pascalcpm_bare.py` (bare-8080 harness, 22
 programs, incl. a sieve of Eratosthenes).
 
@@ -119,12 +143,13 @@ them locally with the commands above.
 - tools/pascalcpm.asm — PAS80.COM: CP/M-resident Pascal compiler (via asm80)
 - tools/pascalrt.asm — PAS80 runtime blob source (stamped by pascalgen)
 - tools/pascalgen.py — stamps the runtime blob into pascalcpm.asm
+- tools/nanocpm.asm — NANO80.COM: CP/M-resident full-screen editor (via asm80)
 - tools/build.py — assemble CCP/BDOS/BIOS into the system image
 - tools/cpmfs.py — host-side CP/M filesystem (put/get/dir on images)
 - forth/synton80.asm — SYNTON 80 Forth interpreter source
 - tests/ — suites; python3 tests/run_all.py (incl. tests/cc80/*.c, forth_*)
 - docs/ — specs (02-spec.md, 03-cc80-spec.md, 04-synton80-spec.md,
-  05-cc80-cpm-spec.md, 06-pas80-cpm-spec.md)
+  05-cc80-cpm-spec.md, 06-pas80-cpm-spec.md, 07-nano80-cpm-spec.md)
 - assets/ — DRI sources (Lineo licence), our BIOS, built system image
 
 ## Licence

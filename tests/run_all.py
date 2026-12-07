@@ -307,6 +307,18 @@ def test_pascal(t):
         t.eq("pascal %s output" % name, out, want)
 
 
+def test_nano(t):
+    """NANO80.COM: CP/M-resident editor battery (bare-8080 harness)."""
+    sys.path.insert(0, HERE)
+    import unittest
+    import nanocpm_bare
+    suite = unittest.TestLoader().loadTestsFromModule(nanocpm_bare)
+    result = unittest.TextTestRunner(verbosity=0).run(suite)
+    t.true("nano80 battery", result.wasSuccessful())
+    for f, _ in result.failures + result.errors:
+        FAIL.append("nano80: %s" % f)
+
+
 def test_forth(t):
     sys.path.insert(0, HERE)
     from forth_bare import ForthHarness, BATTERY
