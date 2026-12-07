@@ -7,7 +7,7 @@ architecture conventions of the project's other resident tools
 2, 9 and 6), no file access while playing, ANSI/Tier-2 console
 escapes for the full-screen playfield, warm boot to `A>` on QUIT.
 
-This covers phases 0-4 + 3b + 5 + 6 of an Option A port (close Rogue 5.x
+This covers phases 0-4 + 3b + 5 + 6 + 7 of an Option A port (close Rogue 5.x
 clone, full tables) per the ROGUE project's core-spec: deterministic
 level generation, movement, gold, monsters, chase AI, melee combat,
 experience/levels, the death screen, items (weapons, armour,
@@ -50,30 +50,45 @@ L:1 E:0` (floor/depth, hp, strength, gold, level, experience).
   four diagonals (ANSI arrows map to h/j/k/l)
 - **.** / SPACE / **s** — rest (consume a turn)
 - **i** — inventory: show the pack, any key dismisses (no turn)
-- **w** / **W** — wield the best weapon / wear the best armour in the
-  pack ("you are wielding/wearing the ..."; a turn; none -> "you
-  have no weapon/armour", no turn)
-- **q** — quaff the first potion in the pack (heal 1+RAND(8), extra
-  heal 1+RAND(16) and MAXHP+1, or strength STRC+1; a turn; none ->
+- **w** / **W** — wield a weapon / wear armour: the game prompts
+  for a pack letter a..h; ESC cancels ("never mind", no turn);
+  invalid, empty or wrong-kind keys are ignored (the prompt
+  repeats); none of the kind -> "you have no weapon/armour", no
+  turn; success is "you are wielding/wearing the ..." (a turn)
+- **q** — quaff a potion (prompts for a pack letter; heal
+  1+RAND(8), extra heal 1+RAND(16) and MAXHP+1, or strength
+  STRC+1; a turn; none ->
   "you have no potion", no turn)
-- **r** — read the first scroll in the pack: teleport scatters the
+- **r** — read a scroll (prompts for a pack letter): teleport
+  scatters the
   player to a random free room cell ("you feel a wrenching
   sensation"), sleep puts the monsters to sleep SLP=3+RAND(3)
   turns ("the monsters fall asleep"); a turn; none -> "you have
   no scroll", no turn)
-- **z** — zap the first wand in the pack at the nearest living
+- **z** — zap a wand (prompts for a pack letter) at the nearest living
   monster (manhattan, first slot wins ties): drain 1+RAND(8), fire
   2+RAND(16) damage ("your wand hits/destroyed the ..."; no target
   -> "your wand fizzles", turn still consumed); a wand starts with
   4+RAND(5) charges and an empty wand is removed from the pack;
   none -> "you have no wand", no turn)
-- **p** — put on the first ring in the pack, replacing (and losing)
+- **p** — put on a ring (prompts for a pack letter), replacing
+  (and losing)
   any worn ring: protection +1 AC, strength +2 player damage
   ("you are wearing the ..."); a turn; none -> "you have no ring",
   no turn)
-- **e** — eat the first food ration in the pack: HUNG+150 clamped
+- **e** — eat a food ration (prompts for a pack letter): HUNG+150
+  clamped
   to 255 ("that tasted great"); a turn; none -> "you have no food",
   no turn)
+- **d** — drop: prompts for a pack letter (any kind); the item
+  lands on the floor under the player ("you dropped the ...",
+  a turn, then the monster turn). An empty pack -> "you have
+  nothing to drop" (no turn); if all six ITMT floor slots are
+  taken -> "there is no room to drop that here" (no turn, the
+  item stays packed). Dropping the wielded weapon, worn armour
+  or worn ring unequips it; a dropped wand's charges are lost
+  (the floor slot stores only the type, so a re-picked wand
+  is fresh, as with item spawn loot).
 - **>** — descend when standing on the stairs `>` (DEPTH+1, the
   level regenerates from the continuing PRNG stream, "welcome to
   level N"; prints "you see no stairs here" otherwise)
@@ -170,9 +185,10 @@ the hunger tick prints "you are starting to feel hungry" when HUNG
 reaches 100 and "you feel weak with hunger" at 50 (both may be
 overwritten by later monster actions in the same turn, as usual).
 
-Wield/wear are deliberately "auto best" commands (no letter
-prompts) — a documented deviation from Rogue 5.x; interactive
-item selection is deferred to a later polish phase.
+The old "auto best" behaviour of wield/wear (and "first item" of
+quaff/read/zap/put-on/eat) was a documented deviation from Rogue
+5.x; phase 7 replaced it with interactive letter selection (see
+the "Interactive selection, drop and the score line" section).
 
 ## The amulet of Yendor and the win condition (phase 6)
 
@@ -192,6 +208,37 @@ with the amulet of yendor", DFLG = 2, the frame renders and one
 key warm-boots (the DDEATH path); without the amulet it prints
 "there is nothing up there" (no turn). Off the stairs '<' prints
 "you see no stairs here".
+
+## Interactive selection, drop and the score line (phase 7)
+
+The w/W/q/r/z/p/e commands no longer pick the best/first item
+automatically: after the usual existence check ("you have no X",
+no turn) the game prompts for a pack letter and the GETITEM loop
+reads keys until a valid one arrives — a letter a..h whose slot
+holds a non-empty item of the wanted kind executes the effect
+(the kind is stashed in RAM across the BDOS poll, registers do
+not survive it); invalid letters, empty slots and wrong-kind
+slots are ignored and the prompt repeats; ESC cancels with
+"never mind" and consumes no turn. The selected effect bodies are
+unchanged from phases 3/3b; only the selection changed.
+
+The new 'd' command drops: any packed kind is acceptable, the
+item is written to the first free ITMT floor slot at (PX,PY) and
+removed from the pack ("you dropped the <name>", a turn plus the
+monster turn; an empty pack -> "you have nothing to drop", no
+turn; a full floor -> "there is no room to drop that here", no
+turn and no mutation). Dropping the wielded weapon, worn armour
+or worn ring unequips it (WPN/ARMR/RING back to 255); a dropped
+wand's WAUX charge cell is cleared, so a re-picked wand is fresh.
+
+Death and win frames now end with a score line per the ROGUE
+core-spec: the DDEATH path appends " score: N" (N = GOLDL, the
+carried gold) after whatever death or win message is in the
+buffer, so "you died... score: 1234" and "you escaped with the
+amulet of yendor score: 0" both render on the final frame before
+the one-key warm boot. MSG grew from 40 to 56 bytes for this
+(all test-poked cells precede it in the layout, so no address
+moved that the battery hardcodes).
 
 ## Descent and depth scaling (phase 4)
 
@@ -236,14 +283,14 @@ RING (worn ring, 255 bare), SLP (sleep counter), HUNG (hunger,
 boot 200), WAUX (8 wand-charge bytes, 255 = none), TURN (regen
 counter), TRAPT (8 traps x (x,y,type,found), x = 255 absent),
 ROOMT (9 rooms x 5 bytes),
-print scratch, MSG (40), LB (112) and MAP (1638 = 21x78). Console
+print scratch, MSG (56), LB (112) and MAP (1638 = 21x78). Console
 output is BDOS 2/9 with ESC sequences; input is BDOS 6 with
 E=0FFh polls and the VI80 lone-ESC pushback idiom for arrows.
 
 ## Tests
 
 `python3 tests/rogue_bare.py` (also in run_all as test_rog): a
-bare-8080 battery of 47 cases that runs the real image on the
+bare-8080 battery of 51 cases that runs the real image on the
 project's 8080 core with a BDOS stub. It includes a byte-exact
 Python "twin" of the PRNG, map generator, movement, gold, all
 phase-2 monster mechanics (spawn table, chase/wander AI, melee,
@@ -274,4 +321,13 @@ packs byte-exactly with no stairs, a descend-to-26 script, an
 INVT-poked amulet proving '<' at depth 1 wins (DFLG = 2, win
 message, frame vs twin), a descend-then-ascend round trip to
 "welcome to level 1", and the two '<' refusals (off stairs, top
-without the amulet).
+without the amulet), plus the phase-7 tests: a letter-selection
+script (invalid keys ignored, then the letter consumes), an
+ESC-cancel selection (with the follow-up key GETK's lone-ESC
+pushback needs), a drop script with INVT/ITMT cells checked
+against the twin (and unequip on drop), and an empty-pack drop
+refusal; the score line is asserted by the death-screen and win
+tests against the twin. The no-room drop refusal is not
+runtime-tested (boot ITMT pokes are wiped by the GENMAP clear and
+the floor cannot naturally fill six slots); it is covered by
+inspection and the twin.
