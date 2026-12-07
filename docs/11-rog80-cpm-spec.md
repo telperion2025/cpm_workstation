@@ -11,8 +11,9 @@ This covers phases 0-4 of an Option A port (close Rogue 5.x
 clone, full tables) per the ROGUE project's core-spec: deterministic
 level generation, movement, gold, monsters, chase AI, melee combat,
 experience/levels, the death screen, items (weapons, armour,
-potions, pack/inventory) and stairs descent with depth scaling are
-in; scrolls/wands/rings, food and the amulet come in later phases.
+potions, scrolls, wands, rings, food, pack/inventory), hunger with
+fainting/famine, and stairs descent with depth scaling are in;
+the amulet of Yendor and a win condition come in later phases.
 
 ## Licensing: Rogue as semantic reference only
 
@@ -53,6 +54,24 @@ L:1` (floor/depth, hp, strength, gold, level).
 - **q** — quaff the first potion in the pack (heal 1+RAND(8), extra
   heal 1+RAND(16) and MAXHP+1, or strength STRC+1; a turn; none ->
   "you have no potion", no turn)
+- **r** — read the first scroll in the pack: teleport scatters the
+  player to a random free room cell ("you feel a wrenching
+  sensation"), sleep puts the monsters to sleep SLP=3+RAND(3)
+  turns ("the monsters fall asleep"); a turn; none -> "you have
+  no scroll", no turn)
+- **z** — zap the first wand in the pack at the nearest living
+  monster (manhattan, first slot wins ties): drain 1+RAND(8), fire
+  2+RAND(16) damage ("your wand hits/destroyed the ..."; no target
+  -> "your wand fizzles", turn still consumed); a wand starts with
+  4+RAND(5) charges and an empty wand is removed from the pack;
+  none -> "you have no wand", no turn)
+- **p** — put on the first ring in the pack, replacing (and losing)
+  any worn ring: protection +1 AC, strength +2 player damage
+  ("you are wearing the ..."); a turn; none -> "you have no ring",
+  no turn)
+- **e** — eat the first food ration in the pack: HUNG+150 clamped
+  to 255 ("that tasted great"); a turn; none -> "you have no food",
+  no turn)
 - **>** — descend when standing on the stairs `>` (DEPTH+1, the
   level regenerates from the continuing PRNG stream, "welcome to
   level N"; prints "you see no stairs here" otherwise)
@@ -94,15 +113,35 @@ turn and lets every monster act.
 ## Items (phase 3)
 
 Up to three items spawn per level (after monsters): n = 1+RAND(3);
-each picks a type RAND(12) from the 12-entry item table (rows
+each picks a type RAND(19) from the 19-entry item table (rows
 [kind,stat,stat]): weapons (kind 1, [hit bonus, dmg bonus]): mace
 0/1, long sword 1/3, two-handed sword 2/5; armour (kind 2, [ac,
 0]): leather 2, ring mail 3, scale mail 4, chain mail 5, banded
 mail 6, plate mail 7; potions (kind 3, [code, 0]): 1 heal,
-2 extra heal, 3 strength. The item goes into the first free of six
+2 extra heal, 3 strength; scrolls (kind 4, [code, 0]): 1 teleport,
+2 sleep; wands (kind 5, [code, 0]): 1 drain (1+RAND(8)), 2 fire
+(2+RAND(16)); rings (kind 6, [code, 0]): 1 protection (+1 AC),
+2 strength (+2 damage); food (kind 7, [code, 0]): ration (HUNG+150,
+clamped to 255). The item goes into the first free of six
 floor slots at a random interior room cell (room RAND(RNUM),
 redrawn while it lands on the player); glyphs: weapon ')' armour
-'[' potion '!'. The pack is eight slots, picked up in slot order.
+'[' potion '!' scroll '?' wand '/' ring '=' food '%'. The pack is
+eight slots, picked up in slot order; a looted wand starts with
+4+RAND(5) charges (WAUX mirrors the pack slot for slot).
+
+## Hunger, sleep and rings (phase 3b)
+
+Every turn (MTURN head) the hunger counter HUNG ticks: above 0 it
+decrements; at 0 the player takes 1 hp of famine damage per turn,
+HP reaching 0 dies ("you died"), otherwise the first drop prints
+"you faint from hunger". HUNG starts at 200 and food restores
+150 (clamped to 255). A sleep scroll sets SLP=3+RAND(3): each turn
+the counter decrements and sleeping monsters skip their action
+while it is above 0; descending resets SLP. The worn ring (RING
+cell, 255 bare) adds its effect to every combat calculation:
+protection +1 to the monster hit threshold, strength +2 to the
+player damage base. Reading a teleport scroll rescatters the
+player to a random room cell free of living monsters.
 
 Wield/wear are deliberately "auto best" commands (no letter
 prompts) — a documented deviation from Rogue 5.x; interactive
@@ -146,6 +185,8 @@ T1/T2/T3 scratch, CNTM/RNUM/KTH/KCNT, link scratch (S1A/S1B,
 LAX/LBX/LAY/LBY, VCX/HLY, RX/RY/RW/RH), SCR3/SCR4, GNUM, GOLDT
 (10 piles x 3 bytes, 255 = removed), WPN/ARMR, ITMT (6 item
 slots x 3 bytes, 255 = removed), INVT (8 pack bytes, 255 = empty),
+RING (worn ring, 255 bare), SLP (sleep counter), HUNG (hunger,
+boot 200), WAUX (8 wand-charge bytes, 255 = none),
 ROOMT (9 rooms x 5 bytes),
 print scratch, MSG (40), LB (112) and MAP (1638 = 21x78). Console
 output is BDOS 2/9 with ESC sequences; input is BDOS 6 with
@@ -154,18 +195,22 @@ E=0FFh polls and the VI80 lone-ESC pushback idiom for arrows.
 ## Tests
 
 `python3 tests/rogue_bare.py` (also in run_all as test_rog): a
-bare-8080 battery of 28 cases that runs the real image on the
+bare-8080 battery of 36 cases that runs the real image on the
 project's 8080 core with a BDOS stub. It includes a byte-exact
 Python "twin" of the PRNG, map generator, movement, gold, all
 phase-2 monster mechanics (spawn table, chase/wander AI, melee,
 steal/drain specials, experience and levels, death) and the
 phase-3 item mechanics (spawn/pickup, pack, wield/wear/quaff,
-inventory, weapon/armour combat effects, descent), compared
-frame-by-frame against the rendered output (seeds 1-7), plus
-determinism, seed-from-tail, seed-cell vs twin, movement/arrow/
-uppercase tests, monster-cell vs twin spawn checks, a greedy
+inventory, weapon/armour/ring combat effects, scroll read
+(teleport/sleep), wand zap (charges, nearest target, kill),
+ring put-on, food eat, hunger tick, famine fainting, descent),
+compared frame-by-frame against the rendered output (seeds 1-7),
+plus determinism, seed-from-tail, seed-cell vs twin, movement/
+arrow/uppercase tests, monster-cell vs twin spawn checks, a greedy
 gold-walk planner (seeds 1-12), a BFS monster-hunt combat script,
-a BFS loot-walk planner with wield/wear/quaff/inventory scripts,
+BFS loot-walk planners per item kind with wield/wear/quaff/read/
+zap/put-on/eat/inventory scripts, a poke-driven level-up check
+(EXPL at threshold), an explicit famine test (HUNG poked to 1),
 a BFS stairs-walk descent script plus a loot-then-descend script
 that proves the pack survives the descent,
 a fastest-death search across 400 seeds, rest keys, no-stairs
