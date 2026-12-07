@@ -25,6 +25,15 @@ that satisfies both licences; the practical route is to keep any
 GPL-covered code in separately identified files (GPL applies to those
 files; MIT continues to apply to the rest of the project).
 
+## NANO80 and GNU nano
+
+`tools/nanocpm.asm` (the CP/M-resident editor) is likewise an original,
+from-scratch implementation. GNU nano (GPL-3.0-or-later, C/ncurses)
+was used as a *semantic reference* only: its key bindings, screen
+layout, cut-buffer semantics and prompts define the behaviour NANO80
+imitates. No nano source code is included in or derived into this
+project (nor could it run on an 8080 under CP/M 2.2).
+
 ## Everything else
 
 The emulator (`cpmw/`), assembler (`tools/asm80.py`), filesystem

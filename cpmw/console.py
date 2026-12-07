@@ -2,6 +2,10 @@
 
 CONOUT byte stream updates an 80x25 screen buffer with cursor,
 scrolling, tab stops (8), backspace, form-feed clear, BEL counter.
+Tier-2 console escapes (M7): a minimal VT100-style subset —
+ESC [ r;c H position, ESC [ K erase-to-EOL, ESC [ J erase-to-EOS,
+ESC [ 2 J clear+home, ESC [ n A/B/C/D cursor moves. Unknown
+sequences are consumed and ignored.
 """
 WIDTH = 80
 HEIGHT = 25
@@ -16,6 +20,8 @@ class Console:
         self.in_queue = []
         self.capture = []          # raw CONOUT stream for tests
         self.capture_on = False
+        self._esc = 0              # 0 none, 1 got ESC, 2 in CSI
+        self._esc_params = ""
 
     # ------------------------------------------------------------ input
     def type_keys(self, data):
@@ -36,7 +42,12 @@ class Console:
         ch &= 0xFF
         if self.capture_on:
             self.capture.append(ch)
-        if ch == 0x08:                     # backspace
+        if self._esc:
+            self._conout_esc(ch)
+            return
+        if ch == 0x1B:                     # ESC: start of a sequence
+            self._esc = 1
+        elif ch == 0x08:                     # backspace
             self.col = max(0, self.col - 1)
         elif ch == 0x09:                   # tab
             n = 8 - (self.col % 8)
@@ -56,7 +67,58 @@ class Console:
             self.bel_count += 1
         elif 0x20 <= ch <= 0x7E:
             self._put(chr(ch))
-        # control chars not modelled (e.g. ESC sequences) are ignored
+        # other control chars are ignored
+
+    def _conout_esc(self, ch):
+        """Tier-2: state machine for ESC sequences."""
+        if self._esc == 1:
+            if ch == 0x5B:                 # [
+                self._esc = 2
+                self._esc_params = ""
+            else:                           # lone ESC: cancel
+                self._esc = 0
+            return
+        # in CSI: collect parameter bytes 0x30-0x3F + intermediates
+        if 0x30 <= ch <= 0x3F:
+            self._esc_params += chr(ch)
+            return
+        self._esc = 0
+        if ch == 0x48:                      # H: position (1-based)
+            parts = self._esc_params.replace(";", " ").split()
+            try:
+                r = int(parts[0]) if parts else 1
+                c = int(parts[1]) if len(parts) > 1 else 1
+            except ValueError:
+                return
+            self.row = max(0, min(HEIGHT - 1, r - 1))
+            self.col = max(0, min(WIDTH - 1, c - 1))
+        elif ch == 0x4B:                    # K: erase to end of line
+            for i in range(self.col, WIDTH):
+                self.screen[self.row][i] = " "
+        elif ch == 0x4A:                    # J: erase to end of screen
+            if self._esc_params == "2":
+                self.screen = [[" "] * WIDTH for _ in range(HEIGHT)]
+                self.row = self.col = 0
+            else:
+                for i in range(self.col, WIDTH):
+                    self.screen[self.row][i] = " "
+                for r in range(self.row + 1, HEIGHT):
+                    self.screen[r] = [" "] * WIDTH
+        elif ch in (0x41, 0x42, 0x43, 0x44):    # A/B/C/D cursor moves
+            try:
+                n = int(self._esc_params) if self._esc_params else 1
+            except ValueError:
+                n = 1
+            n = max(1, n)
+            if ch == 0x41:
+                self.row = max(0, self.row - n)
+            elif ch == 0x42:
+                self.row = min(HEIGHT - 1, self.row + n)
+            elif ch == 0x43:
+                self.col = min(WIDTH - 1, self.col + n)
+            else:
+                self.col = max(0, self.col - n)
+        # other finals are consumed and ignored
 
     def _put(self, s):
         for ch in s:
