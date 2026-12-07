@@ -37,6 +37,11 @@
 ; no damage. Drain special (rattlesnake): a hit also does STRC-1
 ; (min 1). Death: message + frame, one key, warm boot.
 ;
+; Phase 5 (fidelity polish): traps (darts and trap doors, hidden until
+; sprung, '^' when discovered), hp regeneration (1 hp every 4th turn up
+; to MAXHP), hunger warnings at HUNG 100/50, and the status line gains
+; E:exp. Traps spawn last in the PRNG stream (after items).
+;
 ; Assemble: python3 tools/asm80.py -o ROG80.COM --origin 0100h tools/rogcp.asm
 ; Run:      A> ROG80 1234        (decimal seed, default 1)
 ; ===========================================================================
@@ -108,6 +113,8 @@ RING:	ds	1			; worn ring type (255 = none)
 SLP:	ds	1			; frozen-monster turns (scroll of sleep)
 HUNG:	ds	1			; hunger counter (0 = starving)
 WAUX:	ds	8			; wand charges per pack slot
+TURN:	ds	1			; turn counter (regen, Phase 5)
+TRAPT:	ds	32			; 8 traps x (x,y,type,found); x=255 = absent
 ROOMT:	ds	45			; 9 rooms x (x,y,w,h,present)
 DSTE:	ds	2			; saved print dest (PR16B)
 REMC:	ds	1
@@ -189,6 +196,7 @@ SPIN1:	mvi	m,255
 	sta	RING
 	xra	a
 	sta	SLP
+	sta	TURN
 	mvi	a,200
 	sta	HUNG
 	lxi	h,WAUX
@@ -399,8 +407,11 @@ DMOVE:
 	sta	PY
 	call	TAKEGOLD
 	call	TAKEITM
+	call	TRIG			; Phase 5 trap on this cell?
+	ora	a
+	jnz	DMVX			; trap door: new level, no monster turn
 	call	MTURN
-	ret
+DMVX:	ret
 
 ; ===========================================================================
 ; GENMAP: deterministic level generation (core-spec 2, realised constants)
@@ -835,6 +846,19 @@ ITIN1:	mvi	m,0
 	inx	h
 	dcr	b
 	jnz	ITIN1
+; Phase 5: mark all trap slots empty (per level)
+	lxi	h,TRAPT
+	mvi	b,8
+TRIN1:	mvi	m,255
+	inx	h
+	mvi	m,0
+	inx	h
+	mvi	m,0
+	inx	h
+	mvi	m,0
+	inx	h
+	dcr	b
+	jnz	TRIN1
 ; items: n = 1+RAND(3), type = RAND(12), cell like gold (Phase 3)
 	lxi	b,3
 	call	RANDN
@@ -895,7 +919,73 @@ GMIOK:	lda	ISLT
 	lda	Y1
 	mov	m,a
 GMISK:	jmp	GMIP
-GMIX:	ret
+GMIX:
+; Phase 5 traps: n = 1+RAND(2) per level, type = 1+RAND(2) (1 dart,
+; 2 trap door), first free of 8 slots, cell like the item spawn
+; (PIR of room RAND(RNUM), redrawn while it lands on the player)
+	lxi	b,2
+	call	RANDN
+	inr	a
+	sta	ICNT			; trap count
+	xra	a
+	sta	SCR4
+TRP1:	lda	SCR4
+	inr	a
+	sta	SCR4
+	mov	b,a
+	lda	ICNT
+	cmp	b			; A=ICNT, B=counter
+	jc	TRPX			; counter > n: done
+	lxi	b,2
+	call	RANDN
+	inr	a
+	sta	MSEL			; trap type (1 dart, 2 door)
+	xra	a
+	sta	ISLT
+TRP2:	lda	ISLT
+	cpi	8
+	jnc	TRP1			; no free slot: skip this trap
+	lda	ISLT
+	call	TRPTR
+	mov	a,m			; x (offset 0, unlike ITMT)
+	cpi	255
+	jz	TRP3			; free slot: draw a cell
+	lda	ISLT
+	inr	a
+	sta	ISLT
+	jmp	TRP2
+TRP3:	lda	RNUM
+	mov	c,a
+	mvi	b,0
+	call	RANDN
+	sta	KTH
+	call	KROOM
+	call	PIR			; X1,Y1
+	lda	X1
+	mov	e,a
+	lda	PX
+	cmp	e
+	jnz	TRPOK
+	lda	Y1
+	mov	e,a
+	lda	PY
+	cmp	e
+	jz	TRP3			; on the player: redraw
+TRPOK:	lda	ISLT
+	call	TRPTR
+	lda	X1
+	mov	m,a			; row.x
+	lda	Y1
+	inx	h
+	mov	m,a			; row.y
+	lda	MSEL
+	inx	h
+	mov	m,a			; row.type
+	xra	a
+	inx	h
+	mov	m,a			; row.found = 0
+	jmp	TRP1
+TRPX:	ret
 
 ; ---------------------------------------------------------------------------
 ; CARVER: carve the room whose slot is in SCR3 (ring = wall, inside = floor).
@@ -1466,6 +1556,81 @@ TG2:	inx	h
 	jc	TG1
 	ret
 
+; TRIG (Phase 5): fire the trap on (PX,PY) if any. Dart: 1+RAND(6)
+; damage (death via the DFLG path, hp clamped to 0). Trap door: DEPTH+1
+; and GENMAP, no monster turn (like descending). Returns A = 1 when the
+; level was regenerated, else 0.
+TRIG:
+	lxi	h,TRAPT
+	mvi	c,0
+TRI1:	mov	a,m			; row.x
+	cpi	255
+	jz	TRI2
+	lda	PX
+	mov	b,a
+	mov	a,m
+	cmp	b
+	jnz	TRI2
+	push	h
+	inx	h
+	mov	a,m			; row.y
+	mov	d,a
+	lda	PY
+	cmp	d
+	pop	h
+	jnz	TRI2
+	; this cell: mark discovered, fire by type
+	inx	h			; row.y
+	inx	h			; row.type
+	mov	a,m
+	sta	T1
+	inx	h			; row.found
+	mvi	m,1
+	lda	T1
+	cpi	2
+	jz	TRID
+	; dart
+	lxi	b,6
+	call	RANDN
+	inr	a
+	mov	b,a			; B = damage
+	lda	HP
+	sub	b
+	jc	TRITH
+	jz	TRITH
+	sta	HP
+	lxi	d,M_DART
+	call	SETMSG
+	xra	a
+	ret
+TRITH:	xra	a
+	sta	HP			; hp = 0
+	mvi	a,1
+	sta	DFLG
+	lxi	d,M_YOUDIED
+	call	SETMSG
+	xra	a
+	ret
+TRID:	lda	DEPTH
+	inr	a
+	sta	DEPTH
+	call	GENMAP
+	lxi	d,M_TRAPDOOR
+	call	SETMSG
+	mvi	a,1
+	ret
+TRI2:	inx	h
+	inx	h
+	inx	h
+	inx	h
+	mov	a,c
+	inr	a
+	mov	c,a
+	cpi	8
+	jc	TRI1
+	xra	a
+	ret
+
 ; ===========================================================================
 ; FRAME: full redraw. Playfield rows 2..22 (grid row Y = screen row Y+2),
 ; message at row 1, status at row 24. Glyph priority: player, gold, terrain.
@@ -1603,6 +1768,14 @@ FR5:	; message row: ESC[1;1H + MSG + ESC[K
 	lda	LVL
 	mov	c,a
 	mvi	b,0
+	call	PR16B
+	lxi	d,M_STE
+	call	STRCP0
+	shld	DSTE
+	lhld	EXPL
+	mov	b,h
+	mov	c,l
+	lhld	DSTE
 	call	PR16B
 	mvi	m,ESC
 	inx	h
@@ -1747,6 +1920,41 @@ GL3:	inx	h
 	mov	c,a
 	cpi	10
 	jc	GL2
+; Phase 5: discovered traps render '^' (after gold, before terrain)
+GLT:	lxi	h,TRAPT
+	mvi	c,0
+GLT1:	mov	a,m			; row.x
+	cpi	255
+	jz	GLT2
+	cmp	b			; vs X1
+	jnz	GLT2
+	push	h
+	inx	h
+	mov	a,m			; row.y
+	mov	d,a
+	lda	Y1
+	cmp	d
+	pop	h
+	jnz	GLT2
+	push	h
+	inx	h
+	inx	h
+	inx	h			; row.found
+	mov	a,m
+	pop	h
+	ora	a
+	jz	GLT2			; hidden: terrain shows
+	mvi	a,'^'
+	jmp	GLX
+GLT2:	inx	h
+	inx	h
+	inx	h
+	inx	h
+	mov	a,c
+	inr	a
+	mov	c,a
+	cpi	8
+	jc	GLT1
 GL4:	call	TERXY
 	mov	b,a
 	lxi	h,GTAB
@@ -1973,12 +2181,41 @@ APPNAME:
 MTURN:
 	xra	a
 	sta	MIDX
+; Phase 5 regen: every 4th turn heal 1 hp (up to MAXHP); not when dead
+	lda	TURN
+	inr	a
+	sta	TURN
+	ani	3
+	jnz	MTR1
+	lda	DFLG
+	ora	a
+	jnz	MTR1
+	lda	HP
+	mov	b,a
+	lda	MAXHP
+	cmp	b			; A = MAXHP, B = HP
+	jc	MTR1			; MAXHP < HP: clamp already, no regen
+	jz	MTR1			; HP == MAXHP: full
+	lda	HP
+	inr	a
+	sta	HP
+MTR1:
 ; hunger (Phase 3b): tick HUNG each turn; at zero, starve
 	lda	HUNG
 	ora	a
 	jz	MTSH
 	dcr	a
 	sta	HUNG
+; Phase 5 hunger warnings at HUNG == 100 / 50
+	cpi	100
+	jnz	MTHW1
+	lxi	d,M_HUNGRY
+	call	SETMSG
+	jmp	MTSL
+MTHW1:	cpi	50
+	jnz	MTSL
+	lxi	d,M_WEAK
+	call	SETMSG
 	jmp	MTSL
 MTSH:	lda	HP
 	dcr	a
@@ -2473,6 +2710,18 @@ ITPTR:
 	dad	d
 	dad	d
 	lxi	d,ITMT
+	dad	d
+	ret
+
+; TRPTR: HL = &TRAPT[4*A]  (A = trap slot 0..7)
+TRPTR:
+	mov	e,a
+	mvi	d,0
+	lxi	h,0
+	dad	d
+	dad	h
+	dad	h
+	lxi	d,TRAPT
 	dad	d
 	ret
 
@@ -3235,6 +3484,11 @@ M_FIZZLE:	db	"your wand fizzles",0
 M_PUTON:	db	"you put on the ",0
 M_EAT:	db	"that tasted delicious",0
 M_FAINTE:	db	"you faint from hunger",0
+M_STE:	db	" E:",0
+M_DART:	db	"a dart hits you",0
+M_TRAPDOOR:	db	"you fell through a trap door",0
+M_HUNGRY:	db	"you are starting to feel hungry",0
+M_WEAK:	db	"you feel weak with hunger",0
 
 ; Item table: [kind,a,b,0] x 12; kind 1 weapon (a hit, b dmg bonus),
 ; 2 armour (a ac), 3 potion (a code: 1 heal, 2 extra heal, 3 strength)

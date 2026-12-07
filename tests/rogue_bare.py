@@ -129,6 +129,8 @@ class Twin:
         self.ring = -1                     # worn ring type (-1 = none)
         self.slp = 0                        # frozen-monster turns (scroll)
         self.hung = 200                     # hunger counter (0 = starving)
+        self.turn = 0                       # turn counter (Phase 5 regen)
+        self.traps = []                     # [[x,y,type,found], ...]
         self.inv = False                    # inventory screen showing
         self.items = [None] * 6              # floor slots [type,x,y]
         self.msg = "Welcome to the Dungeons of Doom!"
@@ -276,6 +278,18 @@ class Twin:
                 if (x, y) != (self.px, self.py):
                     break
             self.items[slot] = [t, x, y]
+        # traps: 1+RAND(2) spawns (rogcp.asm TRP1 block, exact)
+        n = 1 + self.rand(2)
+        for _ in range(n):
+            t = 1 + self.rand(2)
+            while True:
+                kth = self.rand(len(rooms))
+                rx, ry, rw, rh = self.slot_rooms[rooms[kth]]
+                x = rx + 1 + self.rand(rw - 2)
+                y = ry + 1 + self.rand(rh - 2)
+                if (x, y) != (self.px, self.py):
+                    break
+            self.traps.append([x, y, t, 0])
 
     px_ = py_ = 0
 
@@ -299,9 +313,18 @@ class Twin:
         return (x, y) != (self.px, self.py)
 
     def mturn(self):
+        # Phase 5 regen (rogcp.asm MTR1, exact): every 4th turn
+        self.turn = (self.turn + 1) & 0xFF
+        if (self.turn % 4 == 0 and not self.dead
+                and self.hp < self.maxhp):
+            self.hp += 1
         # Phase 3b head (rogcp.asm MTSH/MTSF/MTSL, exact)
         if self.hung > 0:
             self.hung -= 1
+            if self.hung == 100:                    # Phase 5 warnings
+                self.msg = "you are starting to feel hungry"
+            elif self.hung == 50:
+                self.msg = "you feel weak with hunger"
         else:
             self.hp -= 1
             if self.hp == 0:
@@ -422,6 +445,7 @@ class Twin:
                 self.goldt = []
                 self.mon = []
                 self.items = [None] * 6
+                self.traps = []                   # GMMX re-inits traps
                 self.slp = 0                     # GMMX resets SLP
                 self.genmap()                    # PRNG stream continues
                 self.msg = "welcome to level %d" % self.depth
@@ -604,6 +628,32 @@ class Twin:
                         self.items[i] = None
                         self.msg = "you found a %s" % INAMES[s[0]]
                     break
+            # Phase 5 traps (rogcp.asm TRIG, exact): first match fires
+            for tr in self.traps:
+                if tr[0] == self.px and tr[1] == self.py:
+                    tr[3] = 1                      # discovered
+                    if tr[2] == 1:                 # dart
+                        dmg = 1 + self.rand(6)
+                        self.hp -= dmg
+                        if self.hp <= 0:
+                            self.hp = 0
+                            self.dead = True
+                            self.msg = "you died"
+                        else:
+                            self.msg = "a dart hits you"
+                    else:                          # trap door: fall
+                        self.depth += 1
+                        self.map = [[0] * MW for _ in range(MH)]
+                        self.slot_rooms = {}
+                        self.goldt = []
+                        self.mon = []
+                        self.items = [None] * 6
+                        self.traps = []
+                        self.slp = 0
+                        self.genmap()
+                        self.msg = "you fell through a trap door"
+                        return True                # no monster turn
+                    break
             self.mturn()
             return True
         return False
@@ -629,14 +679,18 @@ class Twin:
                         row.append(GLYPH[ITAB[t][0]])
                     elif (x, y) in gold_at:
                         row.append(",")
+                    elif any(tr[3] and (tr[0], tr[1]) == (x, y)
+                             for tr in self.traps):
+                        row.append("^")
                     else:
                         row.append(GTAB[self.map[y][x]])
             rows.append("".join(row))
         return rows
 
     def status(self):
-        return "F:%d H:%d/%d S:%d G:%d L:%d" % (
-            self.depth, self.hp, self.maxhp, self.strc, self.gold, self.lvl)
+        return "F:%d H:%d/%d S:%d G:%d L:%d E:%d" % (
+            self.depth, self.hp, self.maxhp, self.strc, self.gold,
+            self.lvl, self.exp)
 
 
 # ===========================================================================
@@ -889,7 +943,7 @@ class RogueBare(unittest.TestCase):
         self.assertIn("#", g)
         self.assertIn("@", g)
         self.assertIn(">", g)
-        self.assertEqual(fr["stat"], "F:1 H:12/12 S:16 G:0 L:1")
+        self.assertEqual(fr["stat"], "F:1 H:12/12 S:16 G:0 L:1 E:0")
 
     def test_twin_map_seed1(self):
         text, pc, starved, tw, bus = self.run_and_twin([], seed=1)
@@ -1020,7 +1074,8 @@ class RogueBare(unittest.TestCase):
         self.assertIn("you see no stairs here", text)
 
     def test_unknown_key_ignored(self):
-        text, pc, starved, tw, bus = self.run_and_twin(["x", "\x01", "!"])
+        text, pc, starved, tw, bus = self.run_and_twin(
+            ["x", "\x01", "!"], max_steps=10_000_000)
         self.assertTrue(starved, "game must still be waiting for input")
 
     def test_quit(self):
@@ -1311,12 +1366,16 @@ class RogueBare(unittest.TestCase):
         for _ in range(max_keys):
             if tw.dead:
                 return None, None, None
+            if tw.depth != 1:
+                return None, None, None   # fell through a trap door
             if tw.map[tw.py][tw.px] == 5:
                 keys.append(">")
                 tw.apply(">")
                 return keys, tw, seed
             start = (tw.px, tw.py)
-            blocked = {(m[2], m[3]) for m in tw.mon if m[1] > 0}
+            blocked = ({(m[2], m[3]) for m in tw.mon if m[1] > 0}
+                       | {(tr[0], tr[1]) for tr in tw.traps
+                          if tr[2] == 2})   # Phase 5: avoid trap doors
             prev = {start: None}
             q = deque([start])
             goal = None
@@ -1639,6 +1698,151 @@ class RogueBare(unittest.TestCase):
         self.assertIn("you feel stronger now", text)
         self.assertEqual(bus.mem[self._sym("lvl")], tw2.lvl, "LVL cell")
         self.assert_frame_matches(text, tw2, msg="levelup seed %d" % seed)
+
+    @staticmethod
+    def plan_trap(ttype, seeds=40, max_keys=60):
+        """BFS walk onto the nearest trap of a type (the twin sees them).
+        Returns (keys, twin, seed) or (None, None, None). A door springing
+        mid-walk (even an incidental one) counts as success."""
+        from collections import deque
+        inv = {v: k for k, v in Twin.KEYS.items()}
+        for seed in range(1, seeds + 1):
+            tw = Twin(seed)
+            depth0 = tw.depth
+            keys = []
+            ok = False
+            for _ in range(max_keys):
+                if tw.dead:
+                    break
+                if tw.depth != depth0 and ttype == 2:
+                    ok = True          # fell through a trap door
+                    break
+                traps = [(tr[0], tr[1]) for tr in tw.traps
+                         if tr[2] == ttype]
+                if not traps:
+                    break
+                if (tw.px, tw.py) in traps:
+                    ok = True          # stepped onto the trap
+                    break
+                start = (tw.px, tw.py)
+                blocked = {(m[2], m[3]) for m in tw.mon if m[1] > 0}
+                prev = {start: None}
+                q = deque([start])
+                goal = None
+                while q and goal is None:
+                    cur = q.popleft()
+                    for d in ((1, 0), (-1, 0), (0, 1), (0, -1),
+                              (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                        c = (cur[0] + d[0], cur[1] + d[1])
+                        if (c in prev
+                                or not (0 <= c[0] < MW and 0 <= c[1] < MH)
+                                or tw.map[c[1]][c[0]] in (0, 2)
+                                or c in blocked):
+                            continue
+                        prev[c] = cur
+                        if c in traps:
+                            goal = c
+                            break
+                        q.append(c)
+                if goal is None:
+                    break
+                path = []
+                c = goal
+                while prev[c] is not None:
+                    path.append(c)
+                    c = prev[c]
+                nxt = path[-1]
+                key = inv[(nxt[0] - tw.px, nxt[1] - tw.py)]
+                keys.append(key)
+                tw.apply(key)
+            if ok:
+                return keys, tw, seed
+        return None, None, None
+
+    def test_trap_dart(self):
+        """Walk onto a dart trap: damage, '^' discovered, TRAPT cells."""
+        keys, tw, seed = self.plan_trap(1)
+        self.assertIsNotNone(seed, "no dart walk in seeds 1..40")
+        text, pc, starved, tw2, bus = self.run_and_twin(
+            keys, seed=seed, max_steps=60_000_000)
+        self.assert_frame_matches(text, tw2, msg="dart seed %d" % seed)
+        self.assertEqual(bus.mem[self._sym("hp")], tw2.hp, "HP after dart")
+        trapt = self._sym("trapt")
+        got = sorted(tuple(bus.mem[trapt + 4 * i:trapt + 4 * i + 4])
+                     for i in range(8) if bus.mem[trapt + 4 * i] != 255)
+        want = sorted(tuple(tr) for tr in tw2.traps)
+        self.assertEqual(got, want, "TRAPT cells vs twin traps")
+        self.assertTrue(any(tr[3] for tr in tw2.traps),
+                        "the sprung trap must be discovered")
+
+    def test_trap_door(self):
+        """Walk onto a trap door: fall a level, DEPTH and frame match."""
+        keys, tw, seed = self.plan_trap(2)
+        self.assertIsNotNone(seed, "no trap-door walk in seeds 1..40")
+        text, pc, starved, tw2, bus = self.run_and_twin(
+            keys, seed=seed, max_steps=60_000_000)
+        self.assert_frame_matches(text, tw2, msg="door seed %d" % seed)
+        self.assertEqual(tw2.depth, 2, "twin must be on level 2")
+        self.assertEqual(bus.mem[0x0105], tw2.depth, "DEPTH after the fall")
+        # no monster turn runs after the fall, so the message survives
+        self.assertIn("you fell through a trap door", text)
+
+    def test_regen(self):
+        """HP poked to 1 (after boot): 8 rests regen to 3 (1/4 turns)."""
+        seed = None
+        for s in range(1, 41):
+            tw = Twin(s)
+            tw.hp = 1
+            for _ in range(8):
+                tw.apply(".")
+            if tw.hp == 3 and not tw.dead:
+                seed = s
+                break
+        self.assertIsNotNone(seed, "no clean 8-rest regen seed in 1..40")
+        hp = self._sym("hp")
+        text, pc, starved, bus = run_game_poked(
+            ["."] * 8, tail=str(seed), patches={hp: 1},
+            max_steps=25_000_000)
+        tw2 = Twin(seed)
+        tw2.hp = 1
+        for _ in range(8):
+            tw2.apply(".")
+        self.assertEqual(tw2.hp, 3, "twin regen check")
+        self.assertEqual(bus.mem[hp], tw2.hp, "HP after regen")
+        self.assert_frame_matches(text, tw2, msg="regen seed %d" % seed)
+
+    def test_hunger_warn(self):
+        """HUNG poked to 101/51: the hungry/weak warnings print."""
+        hung = self._sym("hung")
+        for poke, want in ((101, "you are starting to feel hungry"),
+                           (51, "you feel weak with hunger")):
+            seed = None
+            for s in range(1, 41):
+                tw = Twin(s)
+                tw.hung = poke
+                tw.apply(".")
+                if tw.msg == want and not tw.dead:
+                    seed = s
+                    break
+            self.assertIsNotNone(seed, "no %r seed in 1..40" % want)
+            text, pc, starved, bus = run_game_poked(
+                ["."], tail=str(seed), patches={hung: poke},
+                max_steps=10_000_000)
+            tw = Twin(seed)
+            tw.hung = poke
+            tw.apply(".")
+            self.assertEqual(tw.msg, want)
+            self.assertIn(want, text)
+            self.assertEqual(bus.mem[hung], poke - 1, "HUNG after tick")
+            self.assert_frame_matches(text, tw, msg=want)
+
+    def test_status_exp(self):
+        """The status line carries E:exp (16-bit PR16B append)."""
+        text, pc, starved, tw, bus = self.run_and_twin([], seed=1)
+        frs = frames(text)
+        self.assertTrue(frs, "no frames rendered")
+        self.assertIn("L:1 E:0", frs[-1]["stat"])
+        self.assert_frame_matches(text, tw, msg="boot status")
 
     def test_seed_cell_matches_twin(self):
         """After generation the PRNG state must equal the twin's seed."""
