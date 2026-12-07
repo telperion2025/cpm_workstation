@@ -397,7 +397,8 @@ class Twin:
             return False
         if key == "w":                      # wield best weapon
             best, bs = -1, 0
-            for t in self.pack:                if t is None:
+            for t in self.pack:
+                if t is None:
                     continue
                 if ITAB[t][0] == 1 and ITAB[t][2] > bs:
                     bs, best = ITAB[t][2], t
@@ -796,7 +797,8 @@ class RogueBare(unittest.TestCase):
         for seed in range(1, 13):
             tw = Twin(seed)
             piles = tw.goldt
-            if not piles:                continue
+            if not piles:
+                continue
             gx, gy, gv = min(piles, key=lambda p: (
                 abs(p[0] - tw.px) + abs(p[1] - tw.py)))
             plan = []
@@ -1123,3 +1125,4 @@ class RogueBare(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    unittest.main(verbosity=2)

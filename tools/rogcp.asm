@@ -397,7 +397,8 @@ GMPRES:
 	sta	T1			; T1 = w
 	; h = 3+RAND(4)
 	lxi	b,4
-	call	RANDN	adi	3
+	call	RANDN
+	adi	3
 	sta	T2			; T2 = h
 	; col = s mod 3 (repeated subtraction), band = s div 3
 	lda	SCR3
@@ -796,7 +797,8 @@ GMIP:	lda	SCR4
 	sta	MSEL			; item type
 	xra	a
 	sta	ISLT
-GMIS:	lda	ISLT	cpi	6
+GMIS:	lda	ISLT
+	cpi	6
 	jnc	GMISK			; no free floor slot: skip item
 	lda	ISLT
 	call	ITPTR
@@ -1195,7 +1197,8 @@ PIR:
 
 ; ===========================================================================
 ; PRNG (core-spec 6, NORMATIVE): seed = seed*25173+13849 mod 65536
-; ===========================================================================NEXTR:	lhld	SEED
+; ===========================================================================
+NEXTR:	lhld	SEED
 	xchg			; DE = seed
 	lxi	b,25173
 	call	MUL16			; HL = seed*25173
@@ -1594,7 +1597,8 @@ GLM1:	lda	MNUM
 	inx	h
 	mov	a,m		; y
 	mov	b,a
-	lda	Y1	cmp	b
+	lda	Y1
+	cmp	b
 	jnz	GLM2
 	lda	SCR4
 	call	MPTR
@@ -1993,7 +1997,8 @@ MTMOV:
 	lda	MDX
 	mov	b,a
 	lda	T1
-	add	b	sta	X1			; X1 = mx + dx
+	add	b
+	sta	X1			; X1 = mx + dx
 	lda	MDY
 	mov	b,a
 	lda	T2
@@ -2392,7 +2397,8 @@ TI3:	lda	SCR3
 	lxi	h,INVT
 	dad	d
 	mov	a,m
-	cpi	255	jz	TIADD
+	cpi	255
+	jz	TIADD
 	lda	SCR3
 	inr	a
 	sta	SCR3
@@ -2791,7 +2797,8 @@ MTAB:	db	4,7,8,13,1,3,4,0		; a aquator
 	db	3,8,3,12,0,1,3,1		; l leprechaun (steal)
 	db	4,9,6,13,1,3,4,0		; m mimic
 	db	5,10,5,12,1,3,5,1		; n nymph (steal)
-	db	1,4,5,9,1,4,2,0		; o orc	db	10,16,12,14,2,6,8,0	; p phantom
+	db	1,4,5,9,1,4,2,0		; o orc
+	db	10,16,12,14,2,6,8,0	; p phantom
 	db	8,14,10,14,2,6,8,0		; q quasit
 	db	6,12,8,13,2,5,5,2		; r rattlesnake (drain)
 	db	1,6,3,10,0,3,1,0		; s snake
@@ -2886,3 +2893,4 @@ GKPOLL:
 	call	5
 	ora	a
 	jz	GKPOLL
+	ret
