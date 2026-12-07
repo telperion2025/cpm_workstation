@@ -26,14 +26,19 @@ NANO80.COM, a Nano-flavoured full-screen editor resident on CP/M
 (clean-room 8080 implementation, Tier-2 console escapes, 16 KB text
 buffer, cut/paste, search, save/load), is green on all 20 battery cases
 (`python3 tests/nanocpm_bare.py`, also in run_all as test_nano).
+ADVENT80.COM, a Colossal Cave adventure game resident on CP/M
+(clean-room 8080, 14-room cave subset, two-word longest-prefix parser,
+five treasures, 60-point win, PLUGH/XYZZY), is green on all 60 battery
+cases (`python3 tests/advent_bare.py`, also in run_all as test_advent).
 Milestone M7 (STAT, PIP, polish) open.
 
 ## Writing software for the workstation
 
-Eight routes: assembly with our own cross-assembler, C with cc80, C on the
+Nine routes: assembly with our own cross-assembler, C with cc80, C on the
 machine itself with CC80.COM, BASIC on the machine itself with BAS80.COM,
-Pascal on the machine itself with PAS80.COM, Forth with SYNTON 80, or edit
-text on the machine itself with NANO80 or VI80:
+Pascal on the machine itself with PAS80.COM, Forth with SYNTON 80, edit
+text on the machine itself with NANO80 or VI80, or play Adventure on the
+machine itself with ADVENT80:
 
 ```sh
 # Forth (SYNTON M3 port, see docs/04-synton80-spec.md)
@@ -63,6 +68,10 @@ python3 tools/cpmfs.py disks/a.img put NANO80.COM NANO80.COM
 # Or vi on the machine itself (VI80)
 python3 tools/asm80.py -o VI80.COM --origin 0100h tools/vicp.asm
 python3 tools/cpmfs.py disks/a.img put VI80.COM VI80.COM
+
+# Or Adventure on the machine itself (ADVENT80)
+python3 tools/asm80.py -o ADVENT80.COM --origin 0100h tools/adventcp.asm
+python3 tools/cpmfs.py disks/a.img put ADVENT80.COM ADVENT80.COM
 ```
 
 cc80 (`tools/cc80.py`) compiles a C subset (int/char/void, pointers, 1-D
@@ -137,7 +146,25 @@ convention (CRLF, ^Z-padded). Original vi is under the BSD licence but
 is PDP-11 C; VI80 is a clean-room 8080 implementation with vi as
 semantic reference only (see LICENSES/README.md); design and
 deviations: docs/08-vi80-cpm-spec.md.
-Battery: `python3 tests/vi_bare.py` (35 cases, bare-8080 harness).
+ADVENT80.COM (`tools/adventcp.asm`) is a Colossal Cave adventure game
+resident on CP/M 2.2: a compact cave of 14 rooms with a two-word
+longest-prefix parser (verb/noun dictionaries, THE/A/AN skipped), the
+classic surface puzzle chain (keys unlock the steel grate, the lit
+lamp is needed underground, two blind moves in the dark end in a pit,
+a caged songbird scares off the snake at the fork) and five treasures
+worth 12 points each when deposited at the well house, 60 points wins.
+PLUGH and XYZZY teleport road<->well house and road<->slit as in the
+original. The original ADVENTURE (Crowther 1976/Woods 1977) is PDP-10
+FORTRAN, so ADVENT80 is a clean-room 8080 implementation with the
+original as semantic reference only (see LICENSES/README.md); design
+and deviations: docs/09-advent80-cpm-spec.md.
+Battery: `python3 tests/advent_bare.py` (60 cases, bare-8080 harness,
+incl. a full walkthrough to the 60-point win; also in run_all as
+test_advent).
+
+At the `A>` prompt run ADVENT80; move with NORTH/SOUTH/EAST/WEST/UP/
+DOWN/IN/OUT or GO <direction>, and quit back to `A>` with QUIT.
+
 Battery: `python3 tests/pascalcpm_bare.py` (bare-8080 harness, 22
 programs, incl. a sieve of Eratosthenes).
 
@@ -164,13 +191,14 @@ them locally with the commands above.
 - tools/pascalgen.py — stamps the runtime blob into pascalcpm.asm
 - tools/nanocpm.asm — NANO80.COM: CP/M-resident full-screen editor (via asm80)
 - tools/vicp.asm — VI80.COM: CP/M-resident vi-flavoured modal editor (via asm80)
+- tools/adventcp.asm — ADVENT80.COM: CP/M-resident Colossal Cave game (via asm80)
 - tools/build.py — assemble CCP/BDOS/BIOS into the system image
 - tools/cpmfs.py — host-side CP/M filesystem (put/get/dir on images)
 - forth/synton80.asm — SYNTON 80 Forth interpreter source
 - tests/ — suites; python3 tests/run_all.py (incl. tests/cc80/*.c, forth_*)
 - docs/ — specs (02-spec.md, 03-cc80-spec.md, 04-synton80-spec.md,
   05-cc80-cpm-spec.md, 06-pas80-cpm-spec.md, 07-nano80-cpm-spec.md,
-  08-vi80-cpm-spec.md)
+  08-vi80-cpm-spec.md, 09-advent80-cpm-spec.md)
 - assets/ — DRI sources (Lineo licence), our BIOS, built system image
 
 ## Licence

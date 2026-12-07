@@ -331,6 +331,18 @@ def test_vi(t):
         FAIL.append("vi80: %s" % f)
 
 
+def test_advent(t):
+    """ADVENT80.COM: CP/M-resident Colossal Cave battery (bare-8080)."""
+    sys.path.insert(0, HERE)
+    import unittest
+    import advent_bare
+    suite = unittest.TestLoader().loadTestsFromModule(advent_bare)
+    result = unittest.TextTestRunner(verbosity=0).run(suite)
+    t.true("advent80 battery", result.wasSuccessful())
+    for f, _ in result.failures + result.errors:
+        FAIL.append("advent80: %s" % f)
+
+
 def test_forth(t):
     sys.path.insert(0, HERE)
     from forth_bare import ForthHarness, BATTERY

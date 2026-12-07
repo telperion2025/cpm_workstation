@@ -47,6 +47,22 @@ any of their behaviour ever be adopted; should verbatim code from a
 BSD-licensed editor ever be taken, its 3-clause BSD licence terms
 apply to those files and must be preserved with them.
 
+## ADVENT80 and ADVENTURE
+
+`tools/adventcp.asm` (the CP/M-resident adventure game) is likewise an
+original, from-scratch implementation. Will Crowther and Don Woods'
+original ADVENTURE (1976/1977) and its BSD-lineage descendants were
+used as a *semantic reference* only: the cave setting, the two-word
+parser style, the puzzle chain (keys/grate, lamp/darkness, caged bird
+vs snake, treasures deposited for points) and the PLUGH/XYZZY
+teleports define the behaviour ADVENT80 imitates, as a compact subset.
+No ADVENTURE source code is included in or derived into this project
+(the original is PDP-10 FORTRAN and could not run on an 8080 under
+CP/M 2.2 anyway). Should any behaviour or text ever be taken verbatim
+from a specific ADVENTURE version or descendant, that version's
+licence terms apply to the affected material and must be preserved
+with it.
+
 ## Everything else
 
 The emulator (`cpmw/`), assembler (`tools/asm80.py`), filesystem
