@@ -282,6 +282,15 @@ def test_cc80cpm(t):
         t.eq("cc80cpm %s output" % name, out, want)
 
 
+def test_basic(t):
+    """BAS80.COM: CP/M-resident BASIC interpreter battery."""
+    sys.path.insert(0, HERE)
+    import basic_bare
+    for name, keys, want in basic_bare.CASES:
+        out, _ = basic_bare.run_basic(keys, max_steps=3_000_000)
+        t.true("basic %s output" % name, want in out)
+
+
 def test_forth(t):
     sys.path.insert(0, HERE)
     from forth_bare import ForthHarness, BATTERY
