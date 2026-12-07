@@ -7,11 +7,12 @@ architecture conventions of the project's other resident tools
 2, 9 and 6), no file access while playing, ANSI/Tier-2 console
 escapes for the full-screen playfield, warm boot to `A>` on QUIT.
 
-This covers phases 0/1/2 of an Option A port (close Rogue 5.x
+This covers phases 0/1/2/3 of an Option A port (close Rogue 5.x
 clone, full tables) per the ROGUE project's core-spec: deterministic
 level generation, movement, gold, monsters, chase AI, melee combat,
-experience/levels and the death screen are in; items, stairs descent
-and the amulet come in later phases.
+experience/levels, the death screen and items (weapons, armour,
+potions, pack/inventory) are in; stairs descent, scrolls/wands/rings,
+food and the amulet come in later phases.
 
 ## Licensing: Rogue as semantic reference only
 
@@ -45,11 +46,20 @@ L:1` (floor/depth, hp, strength, gold, level).
 - **h j k l** and **y u b n** — move west/east/north/south and the
   four diagonals (ANSI arrows map to h/j/k/l)
 - **.** / SPACE / **s** — rest (consume a turn)
+- **i** — inventory: show the pack, any key dismisses (no turn)
+- **w** / **W** — wield the best weapon / wear the best armour in the
+  pack ("you are wielding/wearing the ..."; a turn; none -> "you
+  have no weapon/armour", no turn)
+- **q** — quaff the first potion in the pack (heal 1+RAND(8), extra
+  heal 1+RAND(16) and MAXHP+1, or strength STRC+1; a turn; none ->
+  "you have no potion", no turn)
 - **>** — descend (phase 4; prints "you see no stairs here" for now)
 - **Q** — quit back to `A>` ("Thanks for playing ROG80.")
 
 Movement into void or wall is blocked and consumes nothing (no
-turn). Walking onto a gold pile picks it up: "you found N gold".
+turn). Walking onto a gold pile picks it up: "you found N gold";
+walking onto a floor item picks it up into the first free pack slot
+("you found a ...", or "your pack is full" and it stays).
 Moving into a monster attacks it instead of moving (a turn).
 
 ## Monsters (phase 2)
@@ -63,7 +73,7 @@ redrawn while it lands on the player. All monsters are awake.
 
 Each turn every living monster acts in slot order: if adjacent
 (raw |dx|<=1 and |dy|<=1) it attacks: hit if 1+RAND(20)+hit >=
-10+LVL, damage 1+RAND(dmg); special 1 (leprechaun, nymph) steals
+10+LVL+AC (AC = worn armour value, 0 bare), damage 1+RAND(dmg); special 1 (leprechaun, nymph) steals
 all gold and vanishes without damage; special 2 (rattlesnake)
 also drains STRC by 1 (minimum 1, "you feel weaker now"); HP at 0
 sets the death flag ("you died", one more key, warm boot).
@@ -72,11 +82,29 @@ Otherwise it moves: greedy sign chase trying (dx,dy), (dx,0),
 special 3 monsters (bat) wander with COIN: on coin 1 they chase,
 on coin 0 they step in direction RAND(8) from an 8-entry table.
 
-The player bumps to attack: hit if 1+RAND(20)+LVL >= the
-monster's armour, damage 1+RAND(STRC/2); a kill adds the
+The player bumps to attack: hit if 1+RAND(20)+LVL+weapon hit
+bonus >= the monster's armour, damage 1+RAND(STRC/2 + weapon dmg
+bonus); a kill adds the
 monster's exp, and EXPL >= LVL*10 levels up (LVL+1, MAXHP+2,
 HP=MAXHP, "you feel stronger now"). Rest ('.' SPACE s) passes a
 turn and lets every monster act.
+
+## Items (phase 3)
+
+Up to three items spawn per level (after monsters): n = 1+RAND(3);
+each picks a type RAND(12) from the 12-entry item table (rows
+[kind,stat,stat]): weapons (kind 1, [hit bonus, dmg bonus]): mace
+0/1, long sword 1/3, two-handed sword 2/5; armour (kind 2, [ac,
+0]): leather 2, ring mail 3, scale mail 4, chain mail 5, banded
+mail 6, plate mail 7; potions (kind 3, [code, 0]): 1 heal,
+2 extra heal, 3 strength. The item goes into the first free of six
+floor slots at a random interior room cell (room RAND(RNUM),
+redrawn while it lands on the player); glyphs: weapon ')' armour
+'[' potion '!'. The pack is eight slots, picked up in slot order.
+
+Wield/wear are deliberately "auto best" commands (no letter
+prompts) — a documented deviation from Rogue 5.x; interactive
+item selection is deferred to a later polish phase.
 
 ## Level generation (deterministic)
 
@@ -102,7 +130,9 @@ Image origin 0100h; `jmp START` then the RAM cells: SEED (2),
 DEPTH, PX/PY, HP/MAXHP/STRC/LVL, EXPL (2), GOLDL (2), X1/Y1 and
 T1/T2/T3 scratch, CNTM/RNUM/KTH/KCNT, link scratch (S1A/S1B,
 LAX/LBX/LAY/LBY, VCX/HLY, RX/RY/RW/RH), SCR3/SCR4, GNUM, GOLDT
-(10 piles x 3 bytes, 255 = removed), ROOMT (9 rooms x 5 bytes),
+(10 piles x 3 bytes, 255 = removed), WPN/ARMR, ITMT (6 item
+slots x 3 bytes, 255 = removed), INVT (8 pack bytes, 255 = empty),
+ROOMT (9 rooms x 5 bytes),
 print scratch, MSG (40), LB (112) and MAP (1638 = 21x78). Console
 output is BDOS 2/9 with ESC sequences; input is BDOS 6 with
 E=0FFh polls and the VI80 lone-ESC pushback idiom for arrows.
@@ -110,14 +140,17 @@ E=0FFh polls and the VI80 lone-ESC pushback idiom for arrows.
 ## Tests
 
 `python3 tests/rogue_bare.py` (also in run_all as test_rog): a
-bare-8080 battery of 20 cases that runs the real image on the
+bare-8080 battery of 26 cases that runs the real image on the
 project's 8080 core with a BDOS stub. It includes a byte-exact
-Python "twin" of the PRNG, map generator, movement, gold and all
+Python "twin" of the PRNG, map generator, movement, gold, all
 phase-2 monster mechanics (spawn table, chase/wander AI, melee,
-steal/drain specials, experience and levels, death), compared
+steal/drain specials, experience and levels, death) and the
+phase-3 item mechanics (spawn/pickup, pack, wield/wear/quaff,
+inventory, weapon/armour combat effects), compared
 frame-by-frame against the rendered output (seeds 1-7), plus
 determinism, seed-from-tail, seed-cell vs twin, movement/arrow/
 uppercase tests, monster-cell vs twin spawn checks, a greedy
 gold-walk planner (seeds 1-12), a BFS monster-hunt combat script,
+a BFS loot-walk planner with wield/wear/quaff/inventory scripts,
 a fastest-death search across 400 seeds, rest keys, no-stairs
 message and warm-boot checks.
