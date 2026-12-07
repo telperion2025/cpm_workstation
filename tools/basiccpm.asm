@@ -1167,6 +1167,8 @@ PARVAR:
 	ora	a
 	jnz	PSYN
 	call	ADV
+	call	ARRDADR		; descriptor before index expr clobbers VALET
+	shld	DESW
 	call	PEXPR
 	lda	TYF
 	ora	a
@@ -1177,8 +1179,7 @@ PARVAR:
 	cpi	C_RP
 	jnz	PSYN
 	call	ADV
-	call	ARRDADR
-	shld	DESW
+	lhld	DESW
 	mov	c,m
 	inx	h
 	mov	b,m
@@ -1670,8 +1671,10 @@ ift:	call	SKIPSP
 ift2:	call	SKIPSP
 	call	GETA
 	call	ISDIG
-	jc	GOTOTAIL
-	ret
+	jnc	iftret		; THEN <statement>: let EXEC dispatch it
+	call	PARSNUM
+	jmp	GOTOTAIL
+iftret:	ret
 
 ; ---------------------------------------------------------------------------
 ; FOR / NEXT
@@ -1812,6 +1815,7 @@ nx1:	ora	a
 	jz	nwferr
 	dcr	a
 	mov	b,a
+	sta	FRTMP
 	push	psw
 	call	FRADR
 	mov	a,m
@@ -1825,6 +1829,7 @@ nxnv:	lda	FORP
 	jz	nwferr
 	dcr	a
 	mov	b,a
+	sta	FRTMP
 nxdo:	call	FRADR
 	shld	FRPTR
 	mov	a,m		; slot
@@ -1893,7 +1898,7 @@ nxloop:	lhld	FRPTR
 	xchg
 	shld	RECP
 	ret
-nxpop:	mov	a,b
+nxpop:	lda	FRTMP
 	sta	FORP
 	ret
 nwferr:
@@ -1975,6 +1980,8 @@ STDIM:
 	cpi	C_LP
 	jnz	PSYN
 	call	ADV
+	call	ARRDADR		; descriptor before dim expr clobbers VALET
+	shld	DESW
 	call	PEXPR
 	lda	TYF
 	ora	a
@@ -1985,8 +1992,7 @@ STDIM:
 	cpi	C_RP
 	jnz	PSYN
 	call	ADV
-	call	ARRDADR
-	shld	DESW
+	lhld	DESW
 	mov	a,m
 	cpi	0FFh
 	jnz	redim
@@ -2705,6 +2711,8 @@ PPVAR:
 	cpi	C_LP
 	jnz	ppvn
 	call	ADV
+	call	ARRDADR		; descriptor before index expr clobbers VALET
+	shld	DESW
 	call	PEXPR
 	lda	TYF
 	ora	a
@@ -2715,8 +2723,7 @@ PPVAR:
 	cpi	C_RP
 	jnz	PSYN
 	call	ADV
-	call	ARRDADR
-	shld	DESW
+	lhld	DESW
 	mov	c,m
 	inx	h
 	mov	b,m
@@ -3869,6 +3876,7 @@ STRV:	ds	572		; 286 string var offsets (0FFFFh = empty)
 STRVSZ	equ	572
 ARRD:	ds	1144		; 286 array descriptors: dim(2), off(2)
 ARRDSZ	equ	1144
+FRTMP:	ds	1
 FORST:	ds	72		; 8 frames x 9 bytes
 SUBST:	ds	128		; 32 entries x 4 bytes
 PROGLEN: ds	2
@@ -3893,7 +3901,7 @@ WORMOD:	db	"MOD",0
 MSGTAB:
 	db	12
 	db	"SYNTAX ERROR"
-	db	17
+	db	16
 	db	"DIVISION BY ZERO"
 	db	15
 	db	"NEXT WITHOUT FOR"
