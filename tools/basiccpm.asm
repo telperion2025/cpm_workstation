@@ -916,12 +916,13 @@ RUNCALL:
 
 exEOL:
 	lhld	RECP
+	mov	a,h
+	cpi	0FFh
+	jnz	exprg
 	mov	a,l
 	cpi	0FFh
 	jnz	exprg
-	mov	a,h
-	cpi	0FFh
-	ret			; immediate mode: done
+	ret			; immediate mode: RECP = 0FFFFh
 exprg:	mov	c,m
 	inx	h
 	mov	b,m		; BC = rec num (discard)
@@ -1383,12 +1384,14 @@ STREM:
 
 STLET:
 	call	PARVAR
+	call	SAVEVAR		; RHS expression reparses names: protect target
 	call	SKIPSP
 	call	GETA
 	cpi	C_EQ
 	jnz	PSYN
 	call	ADV
 	call	PEXPR
+	call	INRST		; restore target var state
 	lda	VASTR
 	mov	c,a
 	lda	TYF
@@ -1472,16 +1475,7 @@ in1:	mvi	e,C_QMARK
 in1a:	call	ADV
 invars:
 in2:	call	PARVAR
-	lda	VASTR
-	sta	BKSTR
-	lda	VAELEM
-	sta	BKELEM
-	lhld	VAEADR
-	shld	BKADR
-	lda	VALET
-	sta	BKLET
-	lda	VADIG
-	sta	BKDIG
+	call	SAVEVAR
 	mvi	e,C_QMARK
 	call	PRTCH
 	mvi	e,C_SP
@@ -1524,7 +1518,22 @@ in4:	call	SKIPSP
 	call	ADV
 	jmp	in2
 
+; SAVEVAR: snapshot current target-var state (PARVAR result) into BK*
+SAVEVAR:
+	lda	VASTR
+	sta	BKSTR
+	lda	VAELEM
+	sta	BKELEM
+	lhld	VAEADR
+	shld	BKADR
+	lda	VALET
+	sta	BKLET
+	lda	VADIG
+	sta	BKDIG
+	ret
+
 INRST:
+	push	h
 	lda	BKSTR
 	sta	VASTR
 	lda	BKELEM
@@ -1535,6 +1544,7 @@ INRST:
 	sta	VALET
 	lda	BKDIG
 	sta	VADIG
+	pop	h
 	ret
 
 ; STRRD: whole RDBUF as string (strip paired quotes) -> temp
@@ -1674,12 +1684,16 @@ STFOR:
 	lda	VASTR
 	ora	a
 	jnz	PSYN
+	call	SLOTIDX
+	shld	FORSLOT		; loop-var slot before expressions clobber VALET
+	call	SAVEVAR		; protect loop var across start/limit/step exprs
 	call	SKIPSP
 	call	GETA
 	cpi	C_EQ
 	jnz	PSYN
 	call	ADV
 	call	PEXPR
+	call	INRST		; restore loop var state
 	lda	TYF
 	ora	a
 	jnz	PTMI
@@ -1703,9 +1717,7 @@ fstp:	call	PEXPR
 	ora	a
 	jnz	PTMI
 	shld	FORSTP
-fpush:	call	SLOTIDX
-	shld	FORSLOT
-	lda	FORP
+fpush:	lda	FORP
 	mov	b,a
 	lda	FORSLOT
 	mov	c,a		; C = slot byte
@@ -2035,15 +2047,21 @@ PUSHSUB:
 	dad	h		; 4*count
 	lxi	d,SUBST
 	dad	d		; HL = entry
+	push	h		; keep entry across the lhld loads
 	lhld	TXTP
-	mov	m,l
+	xchg		; DE = txtp value
+	pop	h		; HL = entry
+	mov	m,e
 	inx	h
-	mov	m,h
+	mov	m,d
+	inx	h
+	push	h
 	lhld	RECP
+	xchg
+	pop	h
+	mov	m,e
 	inx	h
-	mov	m,l
-	inx	h
-	mov	m,h
+	mov	m,d
 	lda	SUBP
 	inr	a
 	sta	SUBP
