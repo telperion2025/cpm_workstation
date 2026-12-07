@@ -89,12 +89,21 @@ ITAB = [
     (2, 2, 0), (2, 3, 0), (2, 4, 0),              # leather, ring, scale
     (2, 5, 0), (2, 6, 0), (2, 7, 0),              # chain, banded, plate
     (3, 1, 0), (3, 2, 0), (3, 3, 0),              # heal, extra heal, strength
+    (4, 1, 0), (4, 2, 0),                         # teleport, sleep
+    (5, 1, 0), (5, 2, 0),                         # drain life, fire bolts
+    (6, 1, 0), (6, 2, 0),                         # protection, strength rings
+    (7, 1, 0),                                    # food ration
 ]
 INAMES = ["mace", "long sword", "two-handed sword",
           "leather armour", "ring mail", "scale mail",
           "chain mail", "banded mail", "plate mail",
           "potion of healing", "potion of extra healing",
-          "potion of strength"]
+          "potion of strength",
+          "scroll of teleportation", "scroll of sleep",
+          "wand of drain life", "wand of fire bolts",
+          "ring of protection", "ring of strength",
+          "food ration"]
+GLYPH = {1: ")", 2: "[", 3: "!", 4: "?", 5: "/", 6: "=", 7: "%"}
 
 
 class Twin:
@@ -116,6 +125,10 @@ class Twin:
         self.wpn = -1                       # wielded weapon type (-1 = none)
         self.arm = -1                       # worn armour type (-1 = none)
         self.pack = [None] * 8              # 8 pack slots, None = empty
+        self.aux = [255] * 8                # WAUX mirror: wand charges
+        self.ring = -1                     # worn ring type (-1 = none)
+        self.slp = 0                        # frozen-monster turns (scroll)
+        self.hung = 200                     # hunger counter (0 = starving)
         self.inv = False                    # inventory screen showing
         self.items = [None] * 6              # floor slots [type,x,y]
         self.msg = "Welcome to the Dungeons of Doom!"
@@ -250,7 +263,7 @@ class Twin:
         # items: 1+RAND(3) spawns (rogcp.asm GMIP block, exact)
         n = 1 + self.rand(3)
         for _ in range(n):
-            t = self.rand(12)
+            t = self.rand(19)
             slot = next((i for i, s in enumerate(self.items)
                          if s is None), None)
             if slot is None:
@@ -286,6 +299,20 @@ class Twin:
         return (x, y) != (self.px, self.py)
 
     def mturn(self):
+        # Phase 3b head (rogcp.asm MTSH/MTSF/MTSL, exact)
+        if self.hung > 0:
+            self.hung -= 1
+        else:
+            self.hp -= 1
+            if self.hp == 0:
+                self.dead = True
+                self.msg = "you died"
+            else:
+                self.msg = "you faint from hunger"
+        if self.slp > 0:
+            self.slp -= 1
+            if self.slp > 0:
+                return               # monsters still asleep: skip
         for m in self.mon:
             if m[1] == 0:
                 continue
@@ -297,6 +324,9 @@ class Twin:
                 # attack (rogcp.asm MTATT, exact RNG order)
                 roll = 1 + self.rand(20) + row[4]
                 ac = 0 if self.arm == -1 else ITAB[self.arm][1]
+                if (self.ring != -1 and ITAB[self.ring][0] == 6
+                        and ITAB[self.ring][1] == 1):
+                    ac += 1                     # ring of protection (MTAR)
                 if roll < 10 + self.lvl + ac:
                     self.msg = "the %s misses" % MNAMES[t]
                     continue
@@ -340,6 +370,9 @@ class Twin:
         name = MNAMES[t]
         whit = 0 if self.wpn == -1 else ITAB[self.wpn][1]
         wdmg = 0 if self.wpn == -1 else ITAB[self.wpn][2]
+        if (self.ring != -1 and ITAB[self.ring][0] == 6
+                and ITAB[self.ring][1] == 2):
+            wdmg += 2                           # ring of strength (PAD)
         roll = 1 + self.rand(20) + self.lvl + whit
         if roll < row[3]:
             self.msg = "you miss the %s" % name
@@ -389,6 +422,7 @@ class Twin:
                 self.goldt = []
                 self.mon = []
                 self.items = [None] * 6
+                self.slp = 0                     # GMMX resets SLP
                 self.genmap()                    # PRNG stream continues
                 self.msg = "welcome to level %d" % self.depth
             else:
@@ -454,6 +488,92 @@ class Twin:
                 self.msg = "you feel strong"
             self.mturn()
             return True
+        if key == "r":                     # read first scroll
+            idx = next((i for i, t in enumerate(self.pack)
+                        if t is not None and ITAB[t][0] == 4), None)
+            if idx is None:
+                self.msg = "you have no scroll"
+                return False
+            code = ITAB[self.pack[idx]][1]
+            self.pack[idx] = None
+            if code == 1:
+                # teleport (DRE4): free of a LIVING monster only
+                while True:
+                    kth = self.rand(len(rooms))
+                    rx, ry, rw, rh = self.slot_rooms[rooms[kth]]
+                    x = rx + 1 + self.rand(rw - 2)
+                    y = ry + 1 + self.rand(rh - 2)
+                    if self.monster_at(x, y) is None:
+                        break
+                self.px, self.py = x, y
+                self.msg = "you feel a wrenching sensation"
+            else:
+                self.slp = 3 + self.rand(3)
+                self.msg = "the monsters fall asleep"
+            self.mturn()
+            return True
+        if key == "z":                      # zap first wand
+            idx = next((i for i, t in enumerate(self.pack)
+                        if t is not None and ITAB[t][0] == 5), None)
+            if idx is None:
+                self.msg = "you have no wand"
+                return False
+            # nearest living monster, manhattan, first-slot wins ties
+            best = bd = None
+            for mm in self.mon:
+                if mm[1] <= 0:
+                    continue
+                d = abs(mm[2] - self.px) + abs(mm[3] - self.py)
+                if best is None or d < bd:
+                    best, bd = mm, d
+            if best is None:
+                self.msg = "your wand fizzles"
+                self.mturn()
+                return True
+            self.aux[idx] -= 1
+            if ITAB[self.pack[idx]][1] == 1:
+                dmg = 1 + self.rand(8)
+            else:
+                dmg = 2 + self.rand(16)
+            best[1] -= dmg
+            if best[1] <= 0:
+                best[1] = 0
+                self.msg = "you destroyed the %s" % MNAMES[best[0]]
+                self.exp += MTAB[best[0]][6]
+                if self.exp >= self.lvl * 10:
+                    self.lvl += 1
+                    self.maxhp += 2
+                    self.hp = self.maxhp
+                    self.msg = "you feel stronger now"
+            else:
+                self.msg = "your wand hits the %s" % MNAMES[best[0]]
+            if self.aux[idx] == 0:          # empty wand: removed (DZ7)
+                self.pack[idx] = None
+                self.aux[idx] = 255
+            self.mturn()
+            return True
+        if key == "p":                      # put on first ring
+            idx = next((i for i, t in enumerate(self.pack)
+                        if t is not None and ITAB[t][0] == 6), None)
+            if idx is None:
+                self.msg = "you have no ring"
+                return False
+            self.ring = self.pack[idx]
+            self.pack[idx] = None
+            self.msg = "you put on the %s" % INAMES[self.ring]
+            self.mturn()
+            return True
+        if key == "e":                      # eat first food ration
+            idx = next((i for i, t in enumerate(self.pack)
+                        if t is not None and ITAB[t][0] == 7), None)
+            if idx is None:
+                self.msg = "you have no food"
+                return False
+            self.pack[idx] = None
+            self.hung = min(255, self.hung + 150)
+            self.msg = "that tasted delicious"
+            self.mturn()
+            return True
         if k in self.KEYS:
             dx, dy = self.KEYS[k]
             nx, ny = self.px + dx, self.py + dy
@@ -479,6 +599,8 @@ class Twin:
                         self.msg = "your pack is full"
                     else:
                         self.pack[slot] = s[0]
+                        if ITAB[s[0]][0] == 5:   # wand: charges (TIADD)
+                            self.aux[slot] = 4 + self.rand(5)
                         self.items[i] = None
                         self.msg = "you found a %s" % INAMES[s[0]]
                     break
@@ -504,7 +626,7 @@ class Twin:
                              for s in self.items):
                         t = next(s[0] for s in self.items
                                  if s is not None and (s[1], s[2]) == (x, y))
-                        row.append({1: ")", 2: "[", 3: "!"}[ITAB[t][0]])
+                        row.append(GLYPH[ITAB[t][0]])
                     elif (x, y) in gold_at:
                         row.append(",")
                     else:
@@ -605,6 +727,7 @@ def run_cpu(cpu, bus, bdos, max_steps=3_000_000, starve=300):
 
 
 _IMAGE = None
+_SYMS = None
 
 
 def image():
@@ -615,6 +738,55 @@ def image():
         lo, flat = asm.flat()
         _IMAGE = flat
     return _IMAGE
+
+
+def symbols():
+    """Assemble once and return the symbol table (name -> address)."""
+    global _SYMS
+    if _SYMS is None:
+        asm = Assembler()
+        asm.assemble(ROG_ASM, 0x0100)
+        _SYMS = asm.symbols
+    return _SYMS
+
+
+class PokedBDOS(BDOS):
+    """BDOS that pokes RAM cells at its FIRST call: by then the boot
+    code has run, so boot-initialised cells (HUNG, EXPL, ...) can be
+    overridden without the boot init clobbering the poke."""
+
+    def __init__(self, bus, patches):
+        super().__init__(bus)
+        self._patches = patches or {}
+        self._done = False
+
+    def call(self, cpu):
+        if not self._done:
+            for addr, byte in self._patches.items():
+                self.bus.mem[addr] = byte
+            self._done = True
+        return super().call(cpu)
+
+
+def run_game_poked(script, tail="", patches=None, max_steps=3_000_000):
+    """run_game with RAM cells poked after boot (at the first BDOS
+    call). patches: dict addr -> byte."""
+    bus = FlatBus()
+    bus.poke(0x0005, bytes([0xC3, BDOS_RET & 0xFF, BDOS_RET >> 8]))
+    bus.poke(BDOS_RET, b"\xC9")
+    bus.poke(0x0100, image())
+    tl = tail.encode()
+    bus.poke(0x0080, bytes([len(tl)]) + tl)
+    cpu = I8080(bus)
+    cpu.sp = 0xFF00
+    cpu.pc = 0x0100
+    keys = []
+    for s in script:
+        keys.extend(ord(c) for c in s)
+    bus.keys = keys
+    bdos = PokedBDOS(bus, patches)
+    run_cpu(cpu, bus, bdos, max_steps=max_steps)
+    return (bytes(bus.out).decode("latin-1"), cpu.pc, bus.starved, bus)
 
 
 def run_game(script, tail="", max_steps=3_000_000):
@@ -1008,7 +1180,7 @@ class RogueBare(unittest.TestCase):
             grid = tw.grid()
             for s in tw.items:
                 if s is not None:
-                    ch = {1: ")", 2: "[", 3: "!"}[ITAB[s[0]][0]]
+                    ch = GLYPH[ITAB[s[0]][0]]
                     if grid[s[2]][s[1]] == ch:
                         self.assertIn(ch, g)
 
@@ -1098,9 +1270,12 @@ class RogueBare(unittest.TestCase):
         keys, tw, seed = best
         script = keys + ["w", "W", "q", "i", "x"]
         text, pc, starved, tw2, bus = self.run_and_twin(
-            script, seed=seed, max_steps=25_000_000)
+            script, seed=seed, max_steps=60_000_000)
         self.assert_frame_matches(text, tw2, msg="items seed %d" % seed)
-        self.assertIn("you are wielding the ", text)
+        # the wield message can be overwritten by a monster action in
+        # MTURN before the frame renders (the twin mirrors this), so the
+        # WPN cell and frame match below are authoritative
+        self.assertNotEqual(tw2.wpn, -1, "twin wielded the looted weapon")
         self.assertIn("inventory:", text)
         self.assertIn("a) ", text)
         m = bus.mem
@@ -1270,6 +1445,200 @@ class RogueBare(unittest.TestCase):
         pack = list(bus.mem[self.INVT_ADDR:self.INVT_ADDR + 8])
         want = [255 if t is None else t for t in tw2.pack]
         self.assertEqual(pack, want, "pack must survive the descent")
+
+    # ------------------------------------------------------------ Phase 3b
+    @property
+    def _ring(self):
+        return symbols()["ring"]
+
+    def _sym(self, name):
+        return symbols()[name]
+
+    @staticmethod
+    def plan_loot_kind(seed, kind, max_keys=60):
+        """BFS walk to the nearest floor item of a given ITAB kind."""
+        from collections import deque
+        tw = Twin(seed)
+        inv = {v: k for k, v in Twin.KEYS.items()}
+        keys = []
+        for _ in range(max_keys):
+            if tw.dead:
+                break
+            items = [(s[1], s[2]) for s in tw.items
+                     if s is not None and ITAB[s[0]][0] == kind]
+            if not items:
+                # nothing left of this kind on the floor: success iff we
+                # picked one up (arrival removes the item in apply())
+                if any(t is not None and ITAB[t][0] == kind
+                       for t in tw.pack):
+                    return keys, tw, seed
+                return None, None, None
+            if (tw.px, tw.py) in items:
+                return keys, tw, seed
+            start = (tw.px, tw.py)
+            blocked = {(m[2], m[3]) for m in tw.mon if m[1] > 0}
+            prev = {start: None}
+            q = deque([start])
+            goal = None
+            while q and goal is None:
+                cur = q.popleft()
+                for d in ((1, 0), (-1, 0), (0, 1), (0, -1),
+                          (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                    c = (cur[0] + d[0], cur[1] + d[1])
+                    if (c in prev or not (0 <= c[0] < MW and 0 <= c[1] < MH)
+                            or tw.map[c[1]][c[0]] in (0, 2)
+                            or c in blocked):
+                        continue
+                    prev[c] = cur
+                    if c in items:
+                        goal = c
+                        break
+                    q.append(c)
+            if goal is None:
+                return None, None, None
+            path = []
+            c = goal
+            while prev[c] is not None:
+                path.append(c)
+                c = prev[c]
+            nxt = path[-1]
+            key = inv[(nxt[0] - tw.px, nxt[1] - tw.py)]
+            keys.append(key)
+            tw.apply(key)
+        return None, None, None
+
+    def _loot_of_kind(self, kind, seeds=40):
+        for seed in range(1, seeds + 1):
+            keys, tw, sd = self.plan_loot_kind(seed, kind)
+            if keys is None or tw.dead:
+                continue
+            if any(t is not None and ITAB[t][0] == kind for t in tw.pack):
+                return keys, tw, sd
+        return None, None, None
+
+    def test_phase3b_empty(self):
+        """Empty-pack r/z/p/e: messages, no turn, frame matches twin."""
+        text, pc, starved, tw, bus = self.run_and_twin(
+            ["r", "z", "p", "e"], max_steps=10_000_000)
+        self.assertIn("you have no scroll", text)
+        self.assertIn("you have no wand", text)
+        self.assertIn("you have no ring", text)
+        self.assertIn("you have no food", text)
+        self.assert_frame_matches(text, tw, msg="phase3b empty pack")
+
+    def test_scroll_read(self):
+        """Loot a scroll and read it: teleport or sleep, frame + cells."""
+        keys, tw, seed = self._loot_of_kind(4)
+        self.assertIsNotNone(seed, "no scroll loot in seeds 1..40")
+        script = keys + ["r"]
+        text, pc, starved, tw2, bus = self.run_and_twin(
+            script, seed=seed, max_steps=60_000_000)
+        self.assert_frame_matches(text, tw2, msg="scroll seed %d" % seed)
+        self.assertNotEqual((bus.mem[0x0106], bus.mem[0x0107]),
+                            (0, 0), "player must exist")
+        self.assertEqual(bus.mem[0x0106], tw2.px, "PX after teleport")
+        self.assertEqual(bus.mem[0x0107], tw2.py, "PY after teleport")
+
+    def test_wand_zap(self):
+        """Loot a wand and zap: nearest monster, charges in WAUX."""
+        keys, tw, seed = self._loot_of_kind(5)
+        self.assertIsNotNone(seed, "no wand loot in seeds 1..40")
+        script = keys + ["z"]
+        text, pc, starved, tw2, bus = self.run_and_twin(
+            script, seed=seed, max_steps=60_000_000)
+        self.assert_frame_matches(text, tw2, msg="wand seed %d" % seed)
+        # WAUX cells and the frame are authoritative; the hit message
+        # can be overwritten by a monster action before the render
+        waux = symbols()["waux"]
+        got = list(bus.mem[waux:waux + 8])
+        self.assertEqual(got, tw2.aux, "WAUX cells vs twin aux")
+
+    def test_ring_puton(self):
+        """Loot a ring and put it on: RING cell, frame, monsters."""
+        keys, tw, seed = self._loot_of_kind(6)
+        self.assertIsNotNone(seed, "no ring loot in seeds 1..40")
+        script = keys + ["p"]
+        text, pc, starved, tw2, bus = self.run_and_twin(
+            script, seed=seed, max_steps=60_000_000)
+        self.assert_frame_matches(text, tw2, msg="ring seed %d" % seed)
+        # RING cell is authoritative; the message may be overwritten
+        self.assertEqual(bus.mem[self._sym("ring")],
+                         255 if tw2.ring == -1 else tw2.ring, "RING cell")
+
+    def test_food_eat(self):
+        """Loot a ration and eat it: HUNG cell must match the twin."""
+        keys, tw, seed = self._loot_of_kind(7)
+        self.assertIsNotNone(seed, "no food loot in seeds 1..40")
+        script = keys + ["e"]
+        text, pc, starved, tw2, bus = self.run_and_twin(
+            script, seed=seed, max_steps=60_000_000)
+        self.assert_frame_matches(text, tw2, msg="food seed %d" % seed)
+        # note: the eat message can be overwritten by a monster action
+        # before the frame renders (the twin mirrors this)
+        self.assertEqual(bus.mem[self._sym("hung")], tw2.hung, "HUNG cell")
+
+    def test_hunger_tick(self):
+        """Ten rests: HUNG must tick down exactly like the twin."""
+        seed = None
+        for s in range(1, 41):
+            tw = Twin(s)
+            for _ in range(10):
+                tw.apply(".")
+            if not tw.dead:
+                seed = s
+                break
+        self.assertIsNotNone(seed, "no survivable 10-rest seed in 1..40")
+        text, pc, starved, tw2, bus = self.run_and_twin(
+            ["."] * 10, seed=seed, max_steps=25_000_000)
+        self.assert_frame_matches(text, tw2, msg="hunger seed %d" % seed)
+        self.assertEqual(bus.mem[self._sym("hung")], tw2.hung, "HUNG tick")
+
+    def test_famine(self):
+        """HUNG poked to 1 (after boot): two rests starve 1 HP and
+        faint; the HUNG cell and frame must match the twin."""
+        hung = self._sym("hung")
+        text, pc, starved, bus = run_game_poked(
+            [".", "."], tail="1", patches={hung: 1}, max_steps=10_000_000)
+        tw = Twin(1)
+        tw.hung = 1
+        tw.apply(".")
+        tw.apply(".")
+        self.assertFalse(tw.dead, "twin must survive 2 starvation ticks")
+        self.assertEqual(tw.msg, "you faint from hunger")
+        self.assertIn("you faint from hunger", text)
+        self.assertEqual(bus.mem[hung], tw.hung, "HUNG after famine")
+        self.assertEqual(tw.hp, 11)
+        self.assert_frame_matches(text, tw, msg="famine")
+
+    def test_levelup_after_kill(self):
+        """EXPL poked to 9 (after boot): the first kill must level the
+        player up (regression for the old MUL16-clobbered compare)."""
+        expl = self._sym("expl")
+        best = None
+        for seed in range(1, 41):
+            keys, tw, sd = self.plan_hunt(seed)
+            if keys is None:
+                continue
+            tw2 = Twin(sd)
+            tw2.exp = 9
+            for k in keys:
+                tw2.apply(k)
+            if tw2.lvl == 2 and not tw2.dead:
+                best = (keys, sd)
+                break
+        self.assertIsNotNone(best, "no level-up hunt in seeds 1..40")
+        keys, seed = best
+        text, pc, starved, bus = run_game_poked(
+            keys, tail=str(seed),
+            patches={expl: 9, expl + 1: 0}, max_steps=60_000_000)
+        tw2 = Twin(seed)
+        tw2.exp = 9
+        for k in keys:
+            tw2.apply(k)
+        self.assertEqual(tw2.lvl, 2, "twin must reach level 2")
+        self.assertIn("you feel stronger now", text)
+        self.assertEqual(bus.mem[self._sym("lvl")], tw2.lvl, "LVL cell")
+        self.assert_frame_matches(text, tw2, msg="levelup seed %d" % seed)
 
     def test_seed_cell_matches_twin(self):
         """After generation the PRNG state must equal the twin's seed."""

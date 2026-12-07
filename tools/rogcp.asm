@@ -104,6 +104,10 @@ BITEM:	ds	1			; best-item scratch (wield/wear/quaff)
 BSTAT:	ds	1			; best-stat scratch
 ITMT:	ds	18			; 6 floor items x (type,x,y); x=255 = absent
 INVT:	ds	8			; pack: 8 item types, 255 = empty
+RING:	ds	1			; worn ring type (255 = none)
+SLP:	ds	1			; frozen-monster turns (scroll of sleep)
+HUNG:	ds	1			; hunger counter (0 = starving)
+WAUX:	ds	8			; wand charges per pack slot
 ROOMT:	ds	45			; 9 rooms x (x,y,w,h,present)
 DSTE:	ds	2			; saved print dest (PR16B)
 REMC:	ds	1
@@ -182,6 +186,17 @@ SPIN1:	mvi	m,255
 	mvi	a,255
 	sta	WPN
 	sta	ARMR
+	sta	RING
+	xra	a
+	sta	SLP
+	mvi	a,200
+	sta	HUNG
+	lxi	h,WAUX
+	mvi	b,8
+SPIN2:	mvi	m,255
+	inx	h
+	dcr	b
+	jnz	SPIN2
 	lxi	h,M_CLR
 	call	PRS
 	call	GENMAP
@@ -229,6 +244,14 @@ DISPATCH:
 	jz	DWEAR
 	cpi	'q'
 	jz	DQUAFF
+	cpi	'r'
+	jz	DREAD
+	cpi	'z'
+	jz	DZAP
+	cpi	'p'
+	jz	DRING
+	cpi	'e'
+	jz	DEAT
 	cpi	'h'
 	jz	DH
 	cpi	'H'
@@ -800,6 +823,8 @@ GMMOK:	pop	h		; entry ptr
 GMMX:
 ; Phase 3 init: mark all floor item slots empty (pack/wpn/armr are NOT
 ; touched here: they persist across descents and are initialised at boot)
+	xra	a
+	sta	SLP			; sleeping monsters are gone with the old level
 	lxi	h,ITMT
 	mvi	b,6
 ITIN1:	mvi	m,0
@@ -824,7 +849,7 @@ GMIP:	lda	SCR4
 	lda	ICNT
 	cmp	b			; A=ICNT, B=counter
 	jc	GMIX			; counter > n: done
-	lxi	b,12
+	lxi	b,19
 	call	RANDN
 	sta	MSEL			; item type
 	xra	a
@@ -1671,11 +1696,27 @@ GLI1:	lda	SCR4
 	cpi	2
 	jz	GLI3
 	jc	GLI5		; kind 1: weapon
-	mvi	a,'!'		; kind 3: potion
+	cpi	3
+	jz	GLIQ
+	cpi	4
+	jz	GLIS
+	cpi	5
+	jz	GLIW
+	cpi	6
+	jz	GLIR
+	mvi	a,'%'		; kind 7: food
 	jmp	GLX
 GLI3:	mvi	a,'['
 	jmp	GLX
 GLI5:	mvi	a,')'
+	jmp	GLX
+GLIQ:	mvi	a,'!'
+	jmp	GLX
+GLIS:	mvi	a,'?'
+	jmp	GLX
+GLIW:	mvi	a,'/'
+	jmp	GLX
+GLIR:	mvi	a,'='
 	jmp	GLX
 GLI2:	lda	SCR4
 	inr	a
@@ -1932,6 +1973,32 @@ APPNAME:
 MTURN:
 	xra	a
 	sta	MIDX
+; hunger (Phase 3b): tick HUNG each turn; at zero, starve
+	lda	HUNG
+	ora	a
+	jz	MTSH
+	dcr	a
+	sta	HUNG
+	jmp	MTSL
+MTSH:	lda	HP
+	dcr	a
+	sta	HP
+	jnz	MTSF
+	mvi	a,1		; starved to death
+	sta	DFLG
+	lxi	d,M_YOUDIED
+	call	SETMSG
+	jmp	MTSL
+MTSF:	lxi	d,M_FAINTE
+	call	SETMSG
+; scroll of sleep: monsters freeze while SLP > 0
+MTSL:	lda	SLP
+	ora	a
+	jz	MTN
+	dcr	a
+	sta	SLP
+	jnz	MTX		; still asleep: monsters skip this turn
+MTN:
 MT1:	lda	MNUM
 	mov	b,a
 	lda	MIDX
@@ -2117,13 +2184,27 @@ MTATT:
 	sta	MDX		; MDX free in MTATT: threshold base
 	lda	ARMR
 	cpi	255
-	jz	MTA0
+	jz	MTAR
 	call	ITABIX
 	inx	h
 	mov	a,m		; ac
 	mov	b,a
 	lda	MDX
 	add	b
+	sta	MDX
+MTAR:	lda	RING		; ring of protection: +1 AC
+	cpi	255
+	jz	MTA0
+	call	ITABIX
+	mov	a,m		; kind
+	cpi	6
+	jnz	MTA0
+	inx	h
+	mov	a,m		; code
+	cpi	1
+	jnz	MTA0
+	lda	MDX
+	adi	1
 	sta	MDX
 MTA0:	lda	MDX
 	mov	b,a
@@ -2263,7 +2344,21 @@ PAW1:	sta	MDX		; MDX free in PATTACK
 	jmp	PAD1
 PAD0:	xra	a
 PAD1:	sta	MDX
-	lda	STRC
+	lda	RING		; ring of strength: +2 damage
+	cpi	255
+	jz	PAD2
+	call	ITABIX
+	mov	a,m		; kind
+	cpi	6
+	jnz	PAD2
+	inx	h
+	mov	a,m		; code
+	cpi	2
+	jnz	PAD2
+	lda	MDX
+	adi	2
+	sta	MDX
+PAD2:	lda	STRC
 	ana	a
 	rar
 	mov	b,a
@@ -2303,6 +2398,14 @@ PMISS:
 	ret
 PKILL:
 	lxi	d,M_YKILL
+	call	KILLC
+	call	MTURN
+	ret
+
+; KILLC: shared kill epilogue. DE = message prefix, MIDX = slot.
+; Marks the monster dead, adds MTAB exp, levels up at EXPL >= LVL*10.
+; The caller calls MTURN afterwards.
+KILLC:
 	call	SETMSG
 	lda	MIDX
 	call	MPTR
@@ -2322,21 +2425,26 @@ PKILL:
 	dad	b
 	shld	EXPL
 ; level-up? EXPL >= LVL*10
-	lhld	EXPL
-	xchg			; DE = EXPL
+	lxi	d,10		; threshold = LVL*10 via MUL16 (DE = 10, BC = LVL)
 	lda	LVL
 	mov	c,a
-	mvi	b,10
+	mvi	b,0
 	call	MUL16		; HL = LVL*10
+	mov	b,h
+	mov	c,l		; BC = threshold
+	lhld	EXPL
+	mov	d,h
+	mov	e,l		; DE = EXPL
+	mov	h,b
+	mov	l,c		; HL = threshold
 	mov	a,d
 	cmp	h
-	jc	PNOLEV			; exp < needed
-	jz	PEQ
-	jmp	PLEV			; exp > needed
-PEQ:	mov	a,e
+	jc	KNOLEV			; exp < needed
+	jnz	KLEV
+	mov	a,e
 	cmp	l
-	jc	PNOLEV
-PLEV:	lda	LVL
+	jc	KNOLEV
+KLEV:	lda	LVL
 	inr	a
 	sta	LVL
 	lda	MAXHP
@@ -2345,12 +2453,11 @@ PLEV:	lda	LVL
 	sta	HP
 	lxi	d,M_STRONGER
 	call	SETMSG
-PNOLEV:
+KNOLEV:
 	lda	MIDX
 	call	MPTR
 	inx	h
 	mvi	m,0			; monster dead
-	call	MTURN
 	ret
 
 ; ===========================================================================
@@ -2441,13 +2548,29 @@ TIADD:	lda	SCR3
 	lxi	h,INVT
 	dad	d
 	mov	m,c		; pack gets the type
-	lda	SCR4
+	mov	a,c
+	sta	BITEM		; keep the type in scratch
+	call	ITABIX
+	mov	a,m		; kind
+	cpi	5
+	jnz	TINOW
+	lxi	b,5		; wand: charges = 4+RAND(5) in WAUX[slot]
+	call	RANDN
+	adi	4
+	mov	b,a
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,WAUX
+	dad	d
+	mov	m,b
+TINOW:	lda	SCR4
 	call	ITPTR
 	inx	h
 	mvi	m,255		; remove from the floor
 	lxi	d,M_FOUNDA
 	call	SETMSG
-	mov	a,c
+	lda	BITEM
 	call	APPINAME
 	jmp	TIX
 TIFULL:
@@ -2724,6 +2847,321 @@ IV9:	call	GETK
 	jz	IV9
 	ret
 
+; DREAD: 'r' - read the first scroll in the pack (no turn if none).
+; Code 1: teleport to a random room cell free of a living monster.
+; Code 2: freeze all monsters for 3+RAND(3) turns.
+DREAD:
+	xra	a
+	sta	SCR3
+DRE1:	lda	SCR3
+	cpi	8
+	jnc	DRENP
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	cpi	255
+	jz	DRE2
+	call	ITABIX
+	mov	a,m		; kind
+	cpi	4
+	jz	DRE3
+DRE2:	lda	SCR3
+	inr	a
+	sta	SCR3
+	jmp	DRE1
+DRE3:	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m		; type
+	sta	BITEM
+	mvi	m,255		; remove from the pack
+	call	ITABIX
+	inx	h
+	mov	a,m		; scroll code
+	cpi	2
+	jz	DRES
+; code 1: teleport to a free random room cell
+DRE4:	lda	RNUM
+	mov	c,a
+	mvi	b,0
+	call	RANDN		; A = RAND(RNUM)
+	sta	T3
+	call	PIR		; X1/Y1 = random cell in room T3
+	call	MLOOK		; A = monster slot there, 255 = free
+	cpi	255
+	jnz	DRE4
+	lda	X1
+	sta	PX
+	lda	Y1
+	sta	PY
+	lxi	d,M_TELE
+	call	SETMSG
+	jmp	DRE9
+DRES:	; code 2: monsters fall asleep
+	lxi	b,3
+	call	RANDN
+	adi	3
+	sta	SLP
+	lxi	d,M_SLEEP
+	call	SETMSG
+DRE9:	call	MTURN
+	ret
+DRENP:	lxi	d,M_NOSCROLL
+	call	SETMSG
+	ret
+
+; DZAP: 'z' - zap the first wand in the pack at the nearest living
+; monster (manhattan distance, first slot wins ties; no RNG for target).
+; Drain: 1+RAND(8), fire: 2+RAND(16). A fizzle (no target) still
+; consumes the turn. An empty wand is removed from the pack.
+DZAP:
+	xra	a
+	sta	SCR3
+DZ1:	lda	SCR3
+	cpi	8
+	jnc	DZNP
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	cpi	255
+	jz	DZ2
+	call	ITABIX
+	mov	a,m		; kind
+	cpi	5
+	jz	DZ3
+DZ2:	lda	SCR3
+	inr	a
+	sta	SCR3
+	jmp	DZ1
+DZ3:	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m		; type
+	sta	BITEM
+; nearest living monster: SCR4 = scan slot, T2 = best dist, MIDX = slot
+	mvi	a,255
+	sta	T2
+	sta	MIDX
+	xra	a
+	sta	SCR4
+DZ4:	lda	MNUM
+	mov	b,a
+	lda	SCR4
+	cmp	b
+	jnc	DZ5
+	lda	SCR4
+	call	MPTR
+	inx	h
+	mov	a,m		; hp
+	ora	a
+	jz	DZ45
+	inx	h
+	mov	c,m		; C = mx
+	inx	h
+	mov	a,m
+	mov	b,a		; B = my
+	lda	PX
+	mov	e,a
+	mov	a,c
+	sub	e
+	jp	DZ43
+	mov	a,e
+	sub	c
+DZ43:	sta	MDX
+	lda	PY
+	mov	e,a
+	mov	a,b
+	sub	e
+	jp	DZ44
+	mov	a,e
+	sub	b
+DZ44:	mov	b,a		; B = |dy|
+	lda	MDX
+	add	b		; A = |dx|+|dy|
+	mov	b,a
+	lda	T2
+	cmp	b		; carry iff best < dist
+	jc	DZ45
+	jz	DZ45		; tie: first slot wins
+	mov	a,b
+	sta	T2
+	lda	SCR4
+	sta	MIDX
+DZ45:	lda	SCR4
+	inr	a
+	sta	SCR4
+	jmp	DZ4
+DZ5:	lda	MIDX
+	cpi	255
+	jnz	DZ6
+	lxi	d,M_FIZZLE
+	call	SETMSG
+	jmp	DZ9		; no target: turn still consumed
+DZ6:	; spend one charge
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,WAUX
+	dad	d
+	mov	a,m
+	dcr	a
+	mov	m,a
+	; damage by wand code
+	lda	BITEM
+	call	ITABIX
+	inx	h
+	mov	a,m		; code
+	cpi	2
+	jz	DZF
+	lxi	b,8
+	call	RANDN
+	inr	a
+	jmp	DZDMG
+DZF:	lxi	b,16
+	call	RANDN
+	adi	2
+DZDMG:	mov	c,a		; C = damage
+	lda	MIDX
+	call	MPTR
+	inx	h
+	mov	a,m		; hp
+	sub	c
+	jc	DZKIL
+	jz	DZKIL
+	mov	m,a
+	lxi	d,M_ZHIT
+	call	SETMSG
+	lda	MIDX
+	call	MPTR
+	mov	a,m
+	call	APPNAME
+	jmp	DZ7
+DZKIL:	mvi	m,0		; hp = 0 (dead)
+	lxi	d,M_ZKILL
+	call	KILLC
+DZ7:	; empty wand: remove it from the pack
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,WAUX
+	dad	d
+	mov	a,m
+	ora	a
+	jnz	DZ9
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mvi	m,255
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,WAUX
+	dad	d
+	mvi	m,255
+DZ9:	call	MTURN
+	ret
+DZNP:	lxi	d,M_NOWAND
+	call	SETMSG
+	ret
+
+; DRING: 'p' - put on the first ring in the pack (replaces the worn
+; ring; the old one is lost). No turn if none.
+DRING:
+	xra	a
+	sta	SCR3
+DRG1:	lda	SCR3
+	cpi	8
+	jnc	DRGNP
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	cpi	255
+	jz	DRG2
+	call	ITABIX
+	mov	a,m		; kind
+	cpi	6
+	jz	DRG3
+DRG2:	lda	SCR3
+	inr	a
+	sta	SCR3
+	jmp	DRG1
+DRG3:	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m		; type
+	sta	BITEM
+	mvi	m,255		; remove from the pack
+	sta	RING
+	lxi	d,M_PUTON
+	call	SETMSG
+	lda	BITEM
+	call	APPINAME
+	call	MTURN
+	ret
+DRGNP:	lxi	d,M_NORING
+	call	SETMSG
+	ret
+
+; DEAT: 'e' - eat the first food ration in the pack: HUNG+150 (clamped
+; to 255). No turn if none.
+DEAT:
+	xra	a
+	sta	SCR3
+DE1:	lda	SCR3
+	cpi	8
+	jnc	DENP
+	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mov	a,m
+	cpi	255
+	jz	DE2
+	call	ITABIX
+	mov	a,m		; kind
+	cpi	7
+	jz	DE3
+DE2:	lda	SCR3
+	inr	a
+	sta	SCR3
+	jmp	DE1
+DE3:	lda	SCR3
+	mov	e,a
+	mvi	d,0
+	lxi	h,INVT
+	dad	d
+	mvi	m,255		; remove from the pack
+	lda	HUNG
+	adi	150
+	jnc	DE4
+	mvi	a,255
+DE4:	sta	HUNG
+	lxi	d,M_EAT
+	call	SETMSG
+	call	MTURN
+	ret
+DENP:	lxi	d,M_NOFOOD
+	call	SETMSG
+	ret
+
 ; ===========================================================================
 ; Strings and tables
 ; ===========================================================================
@@ -2785,6 +3223,18 @@ M_HEAL:		db	"you feel better now",0
 M_XHEAL:	db	"you feel much better now",0
 M_STRONGP:	db	"you feel strong",0
 M_INVHDR:	db	"inventory:",CR,LF,"$"
+M_NOSCROLL:	db	"you have no scroll",0
+M_NOWAND:	db	"you have no wand",0
+M_NORING:	db	"you have no ring",0
+M_NOFOOD:	db	"you have no food",0
+M_TELE:	db	"you feel a wrenching sensation",0
+M_SLEEP:	db	"the monsters fall asleep",0
+M_ZHIT:	db	"your wand hits the ",0
+M_ZKILL:	db	"you destroyed the ",0
+M_FIZZLE:	db	"your wand fizzles",0
+M_PUTON:	db	"you put on the ",0
+M_EAT:	db	"that tasted delicious",0
+M_FAINTE:	db	"you faint from hunger",0
 
 ; Item table: [kind,a,b,0] x 12; kind 1 weapon (a hit, b dmg bonus),
 ; 2 armour (a ac), 3 potion (a code: 1 heal, 2 extra heal, 3 strength)
@@ -2800,8 +3250,16 @@ ITAB:	db	1,0,1,0		; mace
 	db	3,1,0,0		; potion of healing
 	db	3,2,0,0		; potion of extra healing
 	db	3,3,0,0		; potion of strength
+	db	4,1,0,0		; scroll of teleportation
+	db	4,2,0,0		; scroll of sleep
+	db	5,1,0,0		; wand of drain life
+	db	5,2,0,0		; wand of fire bolts
+	db	6,1,0,0		; ring of protection
+	db	6,2,0,0		; ring of strength
+	db	7,1,0,0		; food ration
 ITN:	dw	I_MAC,I_LSW,I_2SW,I_LEA,I_RIN,I_SCA,I_CHA,I_BAN,I_PLA
 	dw	I_PHE,I_PXH,I_PST
+	dw	I_SCT,I_SCS,I_WDR,I_WFI,I_RPR,I_RST,I_FOO
 I_MAC:	db	"mace",0
 I_LSW:	db	"long sword",0
 I_2SW:	db	"two-handed sword",0
@@ -2814,6 +3272,13 @@ I_PLA:	db	"plate mail",0
 I_PHE:	db	"potion of healing",0
 I_PXH:	db	"potion of extra healing",0
 I_PST:	db	"potion of strength",0
+I_SCT:	db	"scroll of teleportation",0
+I_SCS:	db	"scroll of sleep",0
+I_WDR:	db	"wand of drain life",0
+I_WFI:	db	"wand of fire bolts",0
+I_RPR:	db	"ring of protection",0
+I_RST:	db	"ring of strength",0
+I_FOO:	db	"food ration",0
 
 ; Monster table: [dmin,dmax,hp,arm,hit,dmg,exp,special] x 26, types a..z
 MTAB:	db	4,7,8,13,1,3,4,0		; a aquator
