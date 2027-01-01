@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """i8080 — from-scratch Intel 8080 core for CPM_Workstation.
 
 State: A, B, C, D, E, H, L, SP, PC, flags (Z S P CY AC).

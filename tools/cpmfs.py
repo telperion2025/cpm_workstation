@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """cpmfs.py — host-side CP/M 2.2 filesystem for CPM_Workstation disk images.
 
 Reads/writes the same layout the BDOS sees through our BIOS/DPBs:

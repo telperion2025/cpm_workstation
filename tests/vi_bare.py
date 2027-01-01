@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """vi_bare - bare-8080 battery for the VI80.COM CP/M editor.
 
 Assembles VI80.COM from tools/vicp.asm, runs it under a flat-memory

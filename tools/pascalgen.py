@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """pasgen - stamp the pascalrt.asm runtime blob into tools/pascalcpm.asm.
 
 Assembles tools/pascalrt.asm at origin 0103h (image offset 3, after the

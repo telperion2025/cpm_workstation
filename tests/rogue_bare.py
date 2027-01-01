@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """rogue_bare - bare-8080 battery for the ROG80.COM Rogue game (Phase 0/1).
 
 Assembles ROG80.COM from tools/rogcp.asm, runs it under a flat-memory

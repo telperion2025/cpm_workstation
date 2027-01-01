@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Smoke test driver for BAS80: one tiny scenario with step budget + pc dump."""
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))

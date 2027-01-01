@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """cc80cpm_bare - bare-8080 battery for the CC80.COM CP/M compiler.
 
 Assembles CC80.COM (stamping the runtime blob first), runs it under a

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """forth_smoke.py — SYNTON 80 on the real cpmw CP/M 2.2 machine.
 
 Builds FORTH.COM from forth/synton80.asm, round-trips it through a CP/M

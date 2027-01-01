@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """disks — virtual disk subsystem for CPM_Workstation.
 
 Geometry (docs/02-spec.md):

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """build.py — build the CPM_Workstation CP/M 2.2 system image.
 
 Assembles the real DRI CCP+BDOS (assets/ccp.asm, assets/bdos.asm, Lineo

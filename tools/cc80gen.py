@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """cc80gen - stamp the cc80rt.asm runtime blob into tools/cc80cpm.asm.
 
 Assembles tools/cc80rt.asm at origin 0103h (image offset 3, after the
