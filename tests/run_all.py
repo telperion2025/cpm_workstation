@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """run_all.py — CPM_Workstation test runner.
 
 Builds the system image, then runs every suite in tests/. Each suite is a

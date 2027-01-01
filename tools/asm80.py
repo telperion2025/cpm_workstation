@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """asm80  a two-pass 8080 cross-assembler (AS-syntax subset).
 
 Assembles the Lineo-licensed Digital Research CP/M 2.2 sources

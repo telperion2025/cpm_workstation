@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """console — 80x25 terminal model for CPM_Workstation.
 
 CONOUT byte stream updates an 80x25 screen buffer with cursor,

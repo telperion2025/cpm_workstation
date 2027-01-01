@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """machine — the CPM_Workstation virtual machine.
 
 128K RAM (two 64K banks, latch at port F0h), 8080 CPU, console ports,

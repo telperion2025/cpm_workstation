@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """tk_frontend.py — tkinter front-end for the CPM_Workstation machine.
 
 80x25 screen rendered from the console model, keyboard wired to the

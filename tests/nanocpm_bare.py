@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """nanocpm_bare - bare-8080 battery for the NANO80.COM CP/M editor.
 
 Assembles NANO80.COM from tools/nanocpm.asm, runs it under a flat-memory

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """tet_bare - bare-8080 battery for the TET80.COM Tetris game.
 
 Assembles TET80.COM from tools/tetcp.asm, runs it under a flat-memory

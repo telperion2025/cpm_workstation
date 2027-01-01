@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """pascalcpm_bare - bare-8080 battery for the PAS80.COM CP/M Pascal compiler.
 
 Assembles PAS80.COM (stamping the runtime blob first), runs it under a

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """cc80 — a C subset cross-compiler for CPM_Workstation.
 
 Compiles the C subset of docs/03-cc80-spec.md into 8080 assembly in

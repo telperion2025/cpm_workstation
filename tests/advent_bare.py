@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """advent_bare - bare-8080 battery for the ADVENT80.COM adventure game.
 
 Assembles ADVENT80.COM from tools/adventcp.asm, runs it under a flat-memory
